@@ -1,0 +1,476 @@
+using System.Security.Cryptography;
+using EduFlow.Application.DTOs;
+using EduFlow.Domain.Entities;
+using EduFlow.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace EduFlow.Application.Interfaces;
+
+/// <summary>
+/// Вся бизнес-логика MVP в одном сервисе. Принимает абстрактный DbContext,
+/// поэтому Application не зависит от Infrastructure.
+/// </summary>
+public class CoreService : ICoreService
+{
+    private readonly DbContext _db;
+    private readonly AppSettings _config;
+
+    public CoreService(DbContext db, AppSettings config)
+    {
+        _db = db;
+        _config = config;
+    }
+
+    private DbSet<T> Set<T>() where T : class => _db.Set<T>();
+
+    /// <summary>Локальное время занятия как DateTime (в MVP работаем в таймзоне сервера).</summary>
+    private static DateTime ToLocal(DateOnly d, TimeOnly t) => d.ToDateTime(t);
+
+    public async Task<Tutor> GetOrCreateTutorAsync()
+    {
+        var tutor = await Set<Tutor>().FirstOrDefaultAsync();
+        if (tutor is null)
+        {
+            tutor = new Tutor
+            {
+                Id = Guid.NewGuid(),
+                Name = _config.TutorName,
+                BotApiToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant(),
+            };
+            Set<Tutor>().Add(tutor);
+            await _db.SaveChangesAsync();
+        }
+        return tutor;
+    }
+
+    // ---------- Students ----------
+
+    private static StudentDto Map(Student s) => new(
+        s.Id, s.Name, s.Contact, s.LessonPrice,
+        s.CancellationRuleEnabled, s.CancelCutoffHours,
+        s.TelegramChatId.HasValue, s.CreatedAt);
+
+    public async Task<List<StudentDto>> ListStudentsAsync()
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        var list = await Set<Student>().Where(s => s.TutorId == tutor.Id)
+            .OrderByDescending(s => s.CreatedAt).ToListAsync();
+        return list.Select(Map).ToList();
+    }
+
+    public async Task<StudentDto> CreateStudentAsync(CreateStudentDto dto)
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        var s = new Student
+        {
+            Id = Guid.NewGuid(),
+            TutorId = tutor.Id,
+            Name = dto.Name.Trim(),
+            Contact = dto.Contact.Trim(),
+            LessonPrice = dto.LessonPrice,
+        };
+        Set<Student>().Add(s);
+        await _db.SaveChangesAsync();
+        return Map(s);
+    }
+
+    public async Task<StudentDto?> UpdateStudentAsync(Guid id, UpdateStudentDto dto)
+    {
+        var s = await Set<Student>().FindAsync(id);
+        if (s is null) return null;
+        if (dto.Name is not null) s.Name = dto.Name.Trim();
+        if (dto.Contact is not null) s.Contact = dto.Contact.Trim();
+        if (dto.LessonPrice is not null) s.LessonPrice = dto.LessonPrice.Value;
+        if (dto.CancellationRuleEnabled is not null) s.CancellationRuleEnabled = dto.CancellationRuleEnabled.Value;
+        if (dto.IsActive is not null) s.IsActive = dto.IsActive.Value;
+        // CancelCutoffHours принимаем как есть (null = сброс на настройку преподавателя)
+        s.CancelCutoffHours = dto.CancelCutoffHours;
+        await _db.SaveChangesAsync();
+        return Map(s);
+    }
+
+    public async Task<bool> DeleteStudentAsync(Guid id)
+    {
+        var s = await Set<Student>().FindAsync(id);
+        if (s is null) return false;
+        var lessons = await Set<Lesson>()
+            .Where(l => l.StudentId == id && l.Date >= DateOnly.FromDateTime(DateTime.Now.Date))
+            .ToListAsync();
+        Set<Lesson>().RemoveRange(lessons);
+        Set<Student>().Remove(s);
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    // ---------- Template slots ----------
+
+    private static TemplateSlotDto Map(ScheduleTemplate t) =>
+        new(t.Id, t.DayOfWeek, t.StartTime.ToString("HH:mm"), t.DurationMinutes, t.IsBlocked);
+
+    public async Task<List<TemplateSlotDto>> ListSlotsAsync()
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        var list = await Set<ScheduleTemplate>().Where(t => t.TutorId == tutor.Id)
+            .OrderBy(t => t.DayOfWeek).ThenBy(t => t.StartTime).ToListAsync();
+        return list.Select(Map).ToList();
+    }
+
+    public async Task<TemplateSlotDto> AddSlotAsync(CreateTemplateSlotDto dto)
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        var t = new ScheduleTemplate
+        {
+            Id = Guid.NewGuid(),
+            TutorId = tutor.Id,
+            DayOfWeek = dto.DayOfWeek,
+            StartTime = TimeOnly.Parse(dto.StartTime),
+            DurationMinutes = dto.DurationMinutes,
+            IsBlocked = dto.IsBlocked,
+        };
+        Set<ScheduleTemplate>().Add(t);
+        await _db.SaveChangesAsync();
+        return Map(t);
+    }
+
+    public async Task<bool> RemoveSlotAsync(Guid id)
+    {
+        var t = await Set<ScheduleTemplate>().FindAsync(id);
+        if (t is null) return false;
+        Set<ScheduleTemplate>().Remove(t);
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    // ---------- Lessons ----------
+
+    private static LessonDto Map(Lesson l) => new(
+        l.Id, l.StudentId, l.Student?.Name ?? "?", l.Date, l.StartTime.ToString("HH:mm"),
+        l.DurationMinutes, l.Status, l.Recurrence, l.Student?.LessonPrice ?? 0,
+        l.CancelReason, l.CancelledBy);
+
+    public async Task<List<LessonDto>> ListLessonsAsync(DateOnly from, DateOnly to)
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        var list = await Set<Lesson>()
+            .Include(l => l.Student)
+            .Where(l => l.TutorId == tutor.Id && l.Date >= from && l.Date <= to)
+            .OrderBy(l => l.Date).ThenBy(l => l.StartTime)
+            .ToListAsync();
+        return list.Select(Map).ToList();
+    }
+
+    private async Task<bool> HasConflictAsync(Guid tutorId, DateTime start, int duration, Guid? excludeId)
+    {
+        var end = start.AddMinutes(duration);
+        var lessons = await Set<Lesson>()
+            .Where(l => l.TutorId == tutorId
+                        && l.Status != LessonStatus.Cancelled
+                        && l.Status != LessonStatus.Completed
+                        && (!excludeId.HasValue || l.Id != excludeId.Value))
+            .ToListAsync();
+        return lessons.Any(l =>
+        {
+            var s = ToLocal(l.Date, l.StartTime);
+            var e = s.AddMinutes(l.DurationMinutes);
+            return s < end && start < e;
+        });
+    }
+
+    public async Task<(bool ok, string error, LessonDto? lesson)> CreateLessonAsync(CreateLessonDto dto)
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        var student = await Set<Student>().FindAsync(dto.StudentId);
+        if (student is null) return (false, "Ученик не найден", null);
+
+        var startTime = TimeOnly.Parse(dto.StartTime);
+        if (await HasConflictAsync(tutor.Id, ToLocal(dto.Date, startTime), dto.DurationMinutes, null))
+            return (false, "Конфликт с другим занятием в это время", null);
+
+        var until = dto.Recurrence == Recurrence.Weekly
+            ? (dto.RepeatUntil ?? dto.Date.AddDays(8 * 7))
+            : dto.Date;
+
+        var created = new List<Lesson>();
+        for (var d = dto.Date; d <= until; d = d.AddDays(dto.Recurrence == Recurrence.Weekly ? 7 : 1))
+        {
+            if (d > dto.Date && await HasConflictAsync(tutor.Id, ToLocal(d, startTime), dto.DurationMinutes, null))
+                continue; // пропускаем неделю с конфликтом, не роняя весь цикл
+            created.Add(new Lesson
+            {
+                Id = Guid.NewGuid(),
+                TutorId = tutor.Id,
+                StudentId = student.Id,
+                Date = d,
+                StartTime = startTime,
+                DurationMinutes = dto.DurationMinutes,
+                Status = LessonStatus.Confirmed,
+                Recurrence = dto.Recurrence,
+                RepeatUntil = dto.Recurrence == Recurrence.Weekly ? until : null,
+            });
+        }
+        if (created.Count == 0) return (false, "Не удалось создать занятие: всё время занято", null);
+        Set<Lesson>().AddRange(created);
+        await _db.SaveChangesAsync();
+        var first = created.First();
+        first.Student = student;
+        return (true, "", Map(first));
+    }
+
+    public async Task<(bool ok, string error, LessonDto? lesson)> RescheduleLessonAsync(Guid id, RescheduleLessonDto dto)
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == id);
+        if (l is null) return (false, "Занятие не найдено", null);
+        if (await HasConflictAsync(tutor.Id, ToLocal(dto.Date, TimeOnly.Parse(dto.StartTime)), l.DurationMinutes, l.Id))
+            return (false, "Новое время занято другим уроком", null);
+        l.Date = dto.Date;
+        l.StartTime = TimeOnly.Parse(dto.StartTime);
+        l.Reminder24Sent = false;
+        l.Reminder1Sent = false;
+        await _db.SaveChangesAsync();
+        return (true, "", Map(l));
+    }
+
+    public async Task<LessonDto?> SetLessonStatusAsync(Guid id, LessonStatus status)
+    {
+        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == id);
+        if (l is null) return null;
+        l.Status = status;
+        await _db.SaveChangesAsync();
+        return Map(l);
+    }
+
+    public async Task<LessonDto?> CancelLessonAsync(Guid id, string reason, string by)
+    {
+        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == id);
+        if (l is null) return null;
+        l.Status = LessonStatus.Cancelled;
+        l.CancelReason = reason;
+        l.CancelledBy = by;
+        await _db.SaveChangesAsync();
+        return Map(l);
+    }
+
+    // ---------- Invites ----------
+
+    public async Task<InviteLinkDto?> CreateInviteAsync(Guid studentId)
+    {
+        var student = await Set<Student>().FindAsync(studentId);
+        if (student is null) return null;
+        var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
+        var link = new InviteLink
+        {
+            Id = Guid.NewGuid(),
+            TutorId = student.TutorId,
+            StudentId = studentId,
+            Code = code,
+            ExpiresAt = DateTime.Now.AddDays(14),
+        };
+        Set<InviteLink>().Add(link);
+        await _db.SaveChangesAsync();
+        var startLink = $"https://t.me/{_config.BotUsername}?start=inv_{code}";
+        return new InviteLinkDto(studentId, student.Name, code, startLink, link.ExpiresAt);
+    }
+
+    // ---------- Bot-facing ----------
+
+    public async Task<(bool ok, string error, BotResolvedInviteDto? data)> ResolveInviteAsync(long chatId, string code)
+    {
+        var invite = await Set<InviteLink>()
+            .Include(i => i.Student).ThenInclude(s => s!.Tutor)
+            .FirstOrDefaultAsync(i => i.Code == code && !i.Used && i.ExpiresAt > DateTime.Now);
+        if (invite?.Student is null) return (false, "Инвайт-ссылка недействительна или просрочена", null);
+
+        invite.Student.TelegramChatId = chatId;
+        invite.Used = true;
+        await _db.SaveChangesAsync();
+        var dto = new BotResolvedInviteDto(invite.StudentId, invite.Student.Name,
+            invite.Student.Tutor?.Name ?? "Репетитор");
+        return (true, "", dto);
+    }
+
+    public async Task<List<BotUpcomingLessonsItem>> LessonsForChatAsync(long chatId)
+    {
+        var now = DateTime.Now;
+        var list = await Set<Lesson>()
+            .Include(l => l.Student)
+            .Where(l => l.Student!.TelegramChatId == chatId
+                        && l.Status == LessonStatus.Confirmed
+                        && ToUtcDate(l.Date, l.StartTime) > now.AddMinutes(-30))
+            .OrderBy(l => l.Date).ThenBy(l => l.StartTime)
+            .Take(20)
+            .ToListAsync();
+        return list.Select(l => new BotUpcomingLessonsItem(
+            l.Id, l.StudentId, l.Student!.Name, l.Date, l.StartTime.ToString("HH:mm"),
+            l.DurationMinutes, (int)l.Status)).ToList();
+    }
+
+    private static DateTime ToUtcDate(DateOnly d, TimeOnly t) => d.ToDateTime(t);
+
+    public async Task<List<BotReminderDto>> GetDueRemindersAsync(DateTime now)
+    {
+        var soon24 = now.AddHours(24);
+        var soon1 = now.AddHours(1);
+        var lessons = await Set<Lesson>()
+            .Include(l => l.Student)
+            .Where(l => l.Status == LessonStatus.Confirmed && l.Student!.TelegramChatId != null)
+            .ToListAsync();
+
+        var result = new List<BotReminderDto>();
+        foreach (var l in lessons)
+        {
+            var start = ToLocal(l.Date, l.StartTime);
+            if (start < now) continue;
+            int hoursBefore = 0;
+            if (!l.Reminder1Sent && start <= soon1) hoursBefore = 1;
+            else if (!l.Reminder24Sent && start <= soon24) hoursBefore = 24;
+            if (hoursBefore == 0) continue;
+            result.Add(new BotReminderDto(l.Id, l.Student!.TelegramChatId!.Value, l.Student.Name,
+                l.Date, l.StartTime.ToString("HH:mm"), hoursBefore));
+        }
+        return result;
+    }
+
+    public async Task MarkReminderSentAsync(Guid lessonId, int hoursBefore)
+    {
+        var l = await Set<Lesson>().FindAsync(lessonId);
+        if (l is null) return;
+        if (hoursBefore == 24) l.Reminder24Sent = true;
+        if (hoursBefore == 1) { l.Reminder1Sent = true; l.Reminder24Sent = true; }
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task<(bool ok, string error, LessonDto? lesson)> StudentCancelAsync(Guid lessonId, long chatId, string? reason)
+    {
+        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
+        if (l?.Student is null) return (false, "Занятие не найдено", null);
+        if (l.Student.TelegramChatId != chatId) return (false, "Это занятие принадлежит другому ученику", null);
+        if (l.Status != LessonStatus.Confirmed && l.Status != LessonStatus.Pending)
+            return (false, "Занятие уже отменено или проведено", null);
+
+        var tutor = await GetOrCreateTutorAsync();
+        var start = ToLocal(l.Date, l.StartTime);
+        var cutoffHours = l.Student.CancelCutoffHours ?? tutor.DefaultCancelCutoffHours;
+        if (l.Student.CancellationRuleEnabled && start < DateTime.Now.AddHours(cutoffHours))
+            return (false, $"Отмена возможна минимум за {cutoffHours} ч до занятия. Напишите репетитору напрямую.", null);
+
+        l.Status = LessonStatus.Cancelled;
+        l.CancelledBy = "student";
+        l.CancelReason = reason;
+        await _db.SaveChangesAsync();
+        return (true, "", Map(l));
+    }
+
+    public async Task<(bool ok, string error, Guid? id)> RequestSlotAsync(Guid templateId, long chatId, string? note)
+    {
+        var student = await Set<Student>().FirstOrDefaultAsync(s => s.TelegramChatId == chatId);
+        if (student is null) return (false, "Сначала привяжитесь к карточке ученика по инвайт-ссылке", null);
+        var slot = await Set<ScheduleTemplate>().FindAsync(templateId);
+        if (slot is null) return (false, "Слот не найден", null);
+
+        // Ближайшая дата этого дня недели, не в прошлом
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        int slotDow = ((slot.DayOfWeek + 7) % 7);
+        int delta = ((slotDow - (int)today.DayOfWeek) + 7) % 7;
+        if (delta == 0 && slot.StartTime <= TimeOnly.FromDateTime(DateTime.Now.AddMinutes(30)))
+            delta = 7;
+        var date = today.AddDays(delta);
+
+        if (await HasConflictAsync(slot.TutorId, ToLocal(date, slot.StartTime), slot.DurationMinutes, null))
+            return (false, "Это время только что заняли, выберите другой слот", null);
+
+        var lesson = new Lesson
+        {
+            Id = Guid.NewGuid(),
+            TutorId = slot.TutorId,
+            StudentId = student.Id,
+            TemplateId = slot.Id,
+            Date = date,
+            StartTime = slot.StartTime,
+            DurationMinutes = slot.DurationMinutes,
+            Status = LessonStatus.Pending,
+            Recurrence = Recurrence.Once,
+            RequestNote = note,
+        };
+        Set<Lesson>().Add(lesson);
+        await _db.SaveChangesAsync();
+        return (true, "", lesson.Id);
+    }
+
+    public async Task<List<PendingRequestItem>> PendingRequestsAsync()
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        var list = await Set<Lesson>()
+            .Include(l => l.Student)
+            .Where(l => l.TutorId == tutor.Id && l.Status == LessonStatus.Pending)
+            .OrderBy(l => l.Date).ToListAsync();
+        return list.Select(l => new PendingRequestItem(
+            l.Id, l.Student?.Name ?? "?", ((int)l.Date.DayOfWeek + 6) % 7,
+            l.StartTime.ToString("HH:mm"), l.DurationMinutes)).ToList();
+    }
+
+    public async Task<(bool ok, string error, LessonDto? lesson)> TutorDecideAsync(Guid lessonId, bool approve)
+    {
+        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
+        if (l is null) return (false, "Заявка не найдена", null);
+        if (l.Status != LessonStatus.Pending) return (false, "Заявка уже обработана", null);
+
+        if (!approve)
+        {
+            l.Status = LessonStatus.Cancelled;
+            l.CancelledBy = "tutor";
+            l.CancelReason = "Отклонено преподавателем";
+        }
+        else
+        {
+            if (await HasConflictAsync(l.TutorId, ToLocal(l.Date, l.StartTime), l.DurationMinutes, l.Id))
+                return (false, "Время занято другим уроком — сначала освободите его", null);
+            l.Status = LessonStatus.Confirmed;
+            l.Reminder24Sent = false;
+            l.Reminder1Sent = false;
+        }
+        await _db.SaveChangesAsync();
+        return (true, "", Map(l));
+    }
+
+    public async Task<BotDigestDto?> BuildDigestAsync()
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        if (tutor.TelegramChatId is null) return null;
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var list = await Set<Lesson>()
+            .Include(l => l.Student)
+            .Where(l => l.TutorId == tutor.Id && l.Date == today
+                        && (l.Status == LessonStatus.Confirmed || l.Status == LessonStatus.Pending))
+            .OrderBy(l => l.StartTime).ToListAsync();
+        var items = list.Select(l => new BotUpcomingLessonsItem(
+            l.Id, l.StudentId, l.Student?.Name ?? "?", l.Date, l.StartTime.ToString("HH:mm"),
+            l.DurationMinutes, (int)l.Status)).ToList();
+        return new BotDigestDto(tutor.TelegramChatId, tutor.Name, items);
+    }
+
+    public async Task<(bool ok, string error, LessonDto? lesson)> ConfirmLessonAsync(Guid lessonId, bool completed)
+    {
+        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
+        if (l is null) return (false, "Занятие не найдено", null);
+        if (completed)
+        {
+            if (l.Status is not (LessonStatus.Confirmed or LessonStatus.Completed))
+                return (false, "Нельзя отметить проведённым", null);
+            l.Status = LessonStatus.Completed;
+        }
+        else
+        {
+            l.Status = LessonStatus.Confirmed; // отмена отметки
+        }
+        await _db.SaveChangesAsync();
+        return (true, "", Map(l));
+    }
+
+    public async Task LinkTutorChatAsync(long chatId)
+    {
+        var tutor = await GetOrCreateTutorAsync();
+        tutor.TelegramChatId = chatId;
+        await _db.SaveChangesAsync();
+    }
+}
