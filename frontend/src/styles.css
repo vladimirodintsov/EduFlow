@@ -1,0 +1,240 @@
+/* EduFlow admin — светлый минимализм: системный шрифт, белый фон,
+   тонкие серые границы, один акцентный цвет, пастельные статусы. */
+
+:root {
+  --accent: #2563eb;
+  --accent-weak: #eff4ff;
+  --text: #1f2328;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --bg: #ffffff;
+  --danger: #b91c1c;
+
+  /* спокойные пастельные метки статусов */
+  --st-scheduled-bg: #f3f4f6;   --st-scheduled-fg: #4b5563;
+  --st-pending-bg:   #fef7e0;   --st-pending-fg:   #92700c;
+  --st-confirmed-bg: #e6f4ea;   --st-confirmed-fg: #1e7e34;
+  --st-completed-bg: #e8eaf6;   --st-completed-fg: #3949ab;
+  --st-cancelled-bg: #fdecea;   --st-cancelled-fg: #b3261e;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+a { color: var(--accent); text-decoration: none; }
+
+/* ---------- layout ---------- */
+.shell { min-height: 100vh; display: flex; flex-direction: column; }
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 24px;
+  height: 52px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.topbar .brand { font-weight: 600; font-size: 15px; }
+.topbar nav { display: flex; gap: 4px; }
+.topbar nav a {
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.topbar nav a.router-link-active {
+  color: var(--accent);
+  background: var(--accent-weak);
+}
+.topbar .spacer { flex: 1; }
+.topbar .who { color: var(--muted); font-size: 13px; }
+
+.page { padding: 24px; max-width: 1180px; width: 100%; margin: 0 auto; }
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.page-head h1 { font-size: 18px; margin: 0; font-weight: 600; }
+.hint { color: var(--muted); font-size: 13px; }
+
+/* ---------- controls ---------- */
+.btn {
+  appearance: none;
+  font: inherit;
+  padding: 6px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text);
+  cursor: pointer;
+}
+.btn:hover { border-color: #cfd4da; }
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.btn-primary:hover { background: #1d4fd7; border-color: #1d4fd7; }
+.btn-danger { color: var(--danger); }
+.btn-sm { padding: 3px 9px; font-size: 13px; }
+.btn:disabled { opacity: 0.5; cursor: default; }
+
+input[type="text"], input[type="number"], input[type="password"],
+input[type="date"], input[type="time"], select, textarea {
+  font: inherit;
+  color: var(--text);
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+  width: 100%;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.field { margin-bottom: 12px; }
+.field label {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+
+/* тумблер */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+  vertical-align: middle;
+  flex: none;
+}
+.switch input { opacity: 0; width: 0; height: 0; }
+.switch .track {
+  position: absolute;
+  inset: 0;
+  border-radius: 20px;
+  background: #d1d5db;
+  transition: background 0.15s;
+  cursor: pointer;
+}
+.switch .track::after {
+  content: "";
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 16px; height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: left 0.15s;
+}
+.switch input:checked + .track { background: var(--accent); }
+.switch input:checked + .track::after { left: 18px; }
+
+/* ---------- table ---------- */
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+table.data th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: #fafafa;
+}
+table.data td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+table.data tr:last-child td { border-bottom: none; }
+
+/* ---------- badges ---------- */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.badge.st-scheduled { background: var(--st-scheduled-bg); color: var(--st-scheduled-fg); }
+.badge.st-pending   { background: var(--st-pending-bg);   color: var(--st-pending-fg); }
+.badge.st-confirmed { background: var(--st-confirmed-bg); color: var(--st-confirmed-fg); }
+.badge.st-completed { background: var(--st-completed-bg); color: var(--st-completed-fg); }
+.badge.st-cancelled { background: var(--st-cancelled-bg); color: var(--st-cancelled-fg); }
+.badge.ok   { background: var(--st-confirmed-bg); color: var(--st-confirmed-fg); }
+.badge.no   { background: var(--st-scheduled-bg); color: var(--st-scheduled-fg); }
+
+/* ---------- modal ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 24, 39, 0.35);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 10vh;
+  z-index: 50;
+}
+.modal {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 20px;
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  max-height: 80vh;
+  overflow: auto;
+}
+.modal h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; }
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* ---------- alerts ---------- */
+.alert {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.alert-error { background: var(--st-cancelled-bg); border-color: #f5c2bd; color: var(--st-cancelled-fg); }
+.alert-ok    { background: var(--st-confirmed-bg); border-color: #bfe3c8; color: var(--st-confirmed-fg); }
+
+/* ---------- login ---------- */
+.login-wrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.login-card {
+  width: 340px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 24px;
+}
+.login-card h1 { font-size: 17px; margin: 0 0 4px; }
