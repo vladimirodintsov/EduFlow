@@ -94,7 +94,7 @@ public class CoreService : ICoreService
         var s = await Set<Student>().FindAsync(id);
         if (s is null) return false;
         var lessons = await Set<Lesson>()
-            .Where(l => l.StudentId == id && l.Date >= DateOnly.FromDateTime(DateTime.Now.Date))
+            .Where(l => l.StudentId == id && l.Date >= DateOnly.FromDateTime(DateTime.UtcNow.Date))
             .ToListAsync();
         Set<Lesson>().RemoveRange(lessons);
         Set<Student>().Remove(s);
@@ -264,7 +264,7 @@ public class CoreService : ICoreService
             TutorId = student.TutorId,
             StudentId = studentId,
             Code = code,
-            ExpiresAt = DateTime.Now.AddDays(14),
+            ExpiresAt = DateTime.UtcNow.AddDays(14),
         };
         Set<InviteLink>().Add(link);
         await _db.SaveChangesAsync();
@@ -278,7 +278,7 @@ public class CoreService : ICoreService
     {
         var invite = await Set<InviteLink>()
             .Include(i => i.Student).ThenInclude(s => s!.Tutor)
-            .FirstOrDefaultAsync(i => i.Code == code && !i.Used && i.ExpiresAt > DateTime.Now);
+            .FirstOrDefaultAsync(i => i.Code == code && !i.Used && i.ExpiresAt > DateTime.UtcNow);
         if (invite?.Student is null) return (false, "Инвайт-ссылка недействительна или просрочена", null);
 
         invite.Student.TelegramChatId = chatId;
@@ -291,15 +291,18 @@ public class CoreService : ICoreService
 
     public async Task<List<BotUpcomingLessonsItem>> LessonsForChatAsync(long chatId)
     {
-        var now = DateTime.Now;
-        var list = await Set<Lesson>()
+        var now = DateTime.UtcNow;
+        var floorDate = DateOnly.FromDateTime(now.AddDays(-1));
+        var list = (await Set<Lesson>()
             .Include(l => l.Student)
             .Where(l => l.Student!.TelegramChatId == chatId
                         && l.Status == LessonStatus.Confirmed
-                        && ToUtcDate(l.Date, l.StartTime) > now.AddMinutes(-30))
+                        && l.Date >= floorDate)
             .OrderBy(l => l.Date).ThenBy(l => l.StartTime)
+            .ToListAsync())
+            .Where(l => ToLocal(l.Date, l.StartTime) > now.AddMinutes(-30))
             .Take(20)
-            .ToListAsync();
+            .ToList();
         return list.Select(l => new BotUpcomingLessonsItem(
             l.Id, l.StudentId, l.Student!.Name, l.Date, l.StartTime.ToString("HH:mm"),
             l.DurationMinutes, (int)l.Status)).ToList();
@@ -351,7 +354,7 @@ public class CoreService : ICoreService
         var tutor = await GetOrCreateTutorAsync();
         var start = ToLocal(l.Date, l.StartTime);
         var cutoffHours = l.Student.CancelCutoffHours ?? tutor.DefaultCancelCutoffHours;
-        if (l.Student.CancellationRuleEnabled && start < DateTime.Now.AddHours(cutoffHours))
+        if (l.Student.CancellationRuleEnabled && start < DateTime.UtcNow.AddHours(cutoffHours))
             return (false, $"Отмена возможна минимум за {cutoffHours} ч до занятия. Напишите репетитору напрямую.", null);
 
         l.Status = LessonStatus.Cancelled;
@@ -369,10 +372,10 @@ public class CoreService : ICoreService
         if (slot is null) return (false, "Слот не найден", null);
 
         // Ближайшая дата этого дня недели, не в прошлом
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         int slotDow = ((slot.DayOfWeek + 7) % 7);
         int delta = ((slotDow - (int)today.DayOfWeek) + 7) % 7;
-        if (delta == 0 && slot.StartTime <= TimeOnly.FromDateTime(DateTime.Now.AddMinutes(30)))
+        if (delta == 0 && slot.StartTime <= TimeOnly.FromDateTime(DateTime.UtcNow.AddMinutes(30)))
             delta = 7;
         var date = today.AddDays(delta);
 
@@ -437,7 +440,7 @@ public class CoreService : ICoreService
     {
         var tutor = await GetOrCreateTutorAsync();
         if (tutor.TelegramChatId is null) return null;
-        var today = DateOnly.FromDateTime(DateTime.Now);
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var list = await Set<Lesson>()
             .Include(l => l.Student)
             .Where(l => l.TutorId == tutor.Id && l.Date == today
