@@ -1,4 +1,57 @@
+﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# EduFlow backend solution
-# Projects: EduFlow.Api, EduFlow.Application, EduFlow.Domain, EduFlow.Infrastructure, EduFlow.TelegramBot, EduFlow.UnitTests
-# Regenerate real GUIDs with: dotnet sln EduFlow.sln add src/**/*.csproj tests/**/*.csproj
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{A8375620-B89E-423D-A022-841A3E3C3101}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EduFlow.Domain", "src\EduFlow.Domain\EduFlow.Domain.csproj", "{D18C6CA8-F71B-4DF6-970B-7EFB0E58A147}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EduFlow.Application", "src\EduFlow.Application\EduFlow.Application.csproj", "{AC822D69-F14A-4AAC-9DB6-CF374EC9ECA4}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EduFlow.Infrastructure", "src\EduFlow.Infrastructure\EduFlow.Infrastructure.csproj", "{7F72A9CE-1981-4CFE-ADCE-604AFCECDF74}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EduFlow.Api", "src\EduFlow.Api\EduFlow.Api.csproj", "{09C803E5-4C00-44B1-99B9-80E666F4C8ED}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{4BF04963-B181-44FC-863B-0B9E7DCF66DD}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EduFlow.UnitTests", "tests\EduFlow.UnitTests\EduFlow.UnitTests.csproj", "{4EAA45A4-BFF6-4C62-802B-EFF42658CD10}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{D18C6CA8-F71B-4DF6-970B-7EFB0E58A147}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D18C6CA8-F71B-4DF6-970B-7EFB0E58A147}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D18C6CA8-F71B-4DF6-970B-7EFB0E58A147}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D18C6CA8-F71B-4DF6-970B-7EFB0E58A147}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AC822D69-F14A-4AAC-9DB6-CF374EC9ECA4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AC822D69-F14A-4AAC-9DB6-CF374EC9ECA4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AC822D69-F14A-4AAC-9DB6-CF374EC9ECA4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AC822D69-F14A-4AAC-9DB6-CF374EC9ECA4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7F72A9CE-1981-4CFE-ADCE-604AFCECDF74}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7F72A9CE-1981-4CFE-ADCE-604AFCECDF74}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7F72A9CE-1981-4CFE-ADCE-604AFCECDF74}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7F72A9CE-1981-4CFE-ADCE-604AFCECDF74}.Release|Any CPU.Build.0 = Release|Any CPU
+		{09C803E5-4C00-44B1-99B9-80E666F4C8ED}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{09C803E5-4C00-44B1-99B9-80E666F4C8ED}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{09C803E5-4C00-44B1-99B9-80E666F4C8ED}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{09C803E5-4C00-44B1-99B9-80E666F4C8ED}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4EAA45A4-BFF6-4C62-802B-EFF42658CD10}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4EAA45A4-BFF6-4C62-802B-EFF42658CD10}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4EAA45A4-BFF6-4C62-802B-EFF42658CD10}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4EAA45A4-BFF6-4C62-802B-EFF42658CD10}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{D18C6CA8-F71B-4DF6-970B-7EFB0E58A147} = {A8375620-B89E-423D-A022-841A3E3C3101}
+		{AC822D69-F14A-4AAC-9DB6-CF374EC9ECA4} = {A8375620-B89E-423D-A022-841A3E3C3101}
+		{7F72A9CE-1981-4CFE-ADCE-604AFCECDF74} = {A8375620-B89E-423D-A022-841A3E3C3101}
+		{09C803E5-4C00-44B1-99B9-80E666F4C8ED} = {A8375620-B89E-423D-A022-841A3E3C3101}
+		{4EAA45A4-BFF6-4C62-802B-EFF42658CD10} = {4BF04963-B181-44FC-863B-0B9E7DCF66DD}
+	EndGlobalSection
+EndGlobal

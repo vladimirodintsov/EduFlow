@@ -1,10 +1,13 @@
+using Xunit;
+using EduFlow.Domain.Enums;
+
 namespace EduFlow.UnitTests;
 
-public class ExampleTests
+public class SanityTests
 {
     [Fact]
-    public void Sanity_check()
+    public void LessonStatus_HasPending_ForSlotRequests()
     {
-        Assert.True(true);
+        Assert.Equal(1, (int)LessonStatus.Pending);
     }
 }
