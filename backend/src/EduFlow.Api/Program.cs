@@ -2,6 +2,8 @@ using EduFlow.Application.Interfaces;
 using EduFlow.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
