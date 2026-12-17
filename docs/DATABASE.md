@@ -1,0 +1,117 @@
+# PostgreSQL • v1.2
+
+## Переход от fa3336a
+
+|Текущая сущность|Целевая модель и преобразование|
+|---|---|
+|Tutor|Tenant и TenantMember с ролью Owner после проверки владельца. Имя и порог отмены сохранить. BotApiToken не копировать. TelegramChatId требует новой привязки|
+|Student|Student в пространстве исходного TutorId. LessonPrice переводить в копейки только без потери точности. IsActive=false → архив. TelegramChatId не доказывает личность|
+|InviteLink|Invitation. Старые коды не активировать, хранить факт использования в защищённом архиве|
+|ScheduleTemplate|Availability с локальным днём, временем и признаком блокировки. Для каждой даты создавать Slot|
+|Lesson|Pending → BookingRequest с проверкой срока, Confirmed/Completed/Cancelled → Lesson, Scheduled разобрать вручную. Weekly без надёжного ключа серии оставить отдельными уроками до сверки. Флаги напоминаний учесть при переносе будущих событий|
+|Отсутствуют|Аккаунты, права, сессии, журнал операций и инфраструктура доставки создаются отдельно. Цена прошлых уроков неизвестна, автоматических начислений за импорт нет|
+
+## Основные связи
+
+```mermaid
+erDiagram
+    User ||--o{ Login : authenticates
+    User ||--o{ Session : opens
+    User o|--o{ Challenge : verifies
+    Tenant ||--o{ TenantMember : includes
+    User ||--o{ TenantMember : joins
+    TenantMember o|--o{ Session : selects
+    Tenant ||--o{ WebNotice : scopes
+    TenantMember ||--o{ WebNotice : receives
+    Lesson o|--o{ BookingRequest : moveSource
+    TenantMember ||--o{ LedgerEntry : accountOwner
+    Tenant ||--o{ Student : owns
+    Student ||--o{ Invitation : invites
+    Student ||--o{ StudentAccess : grants
+    User ||--o{ StudentAccess : uses
+    TenantMember ||--o{ Availability : offers
+    Availability o|--o{ Slot : generates
+    TenantMember ||--o{ Slot : schedules
+    Slot ||--o{ BookingRequest : receives
+    Student ||--o{ BookingRequest : submits
+    BookingRequest o|--o| Lesson : creates
+    Slot ||--o| Occupancy : reserves
+    BookingRequest o|--o| Occupancy : holds
+    Lesson o|--o| Occupancy : takes
+    TenantMember ||--o{ Series : teaches
+    Student ||--o{ Series : attends
+    Series o|--o{ Lesson : groups
+    Student ||--o{ Lesson : attends
+    Slot ||--o{ Lesson : hosts
+    Lesson ||--o{ LessonEvent : records
+    Student ||--o{ LedgerEntry : accounts
+    Lesson o|--o{ LedgerEntry : charges
+    LedgerEntry o|--o| LedgerEntry : reverses
+    LedgerEntry o|--o| LedgerEntry : replacesReversal
+    User ||--o{ BotAction : selects
+    Tenant ||--o{ BotAction : scopes
+    Tenant ||--o{ Command : deduplicates
+    Tenant o|--o{ Audit : traces
+    Tenant o|--o{ Outbox : queues
+    Inbox o|--o{ Outbox : replies
+```
+
+## Словарь и общие ограничения
+
+Логические имена. Каждая строка имеет PK Id UUID, CreatedAt timestamptz. G — глобальная, T — обязательный TenantId FK Tenant, M — TenantId FK допускает NULL только для системного события без пространства. T имеет UNIQUE (TenantId,Id). Все ссылки внутри пространства составные по TenantId и Id, включая необязательные при наличии значения. Ссылка на G по Id. В таблицах ниже → означает FK, U уникальный индекс, I индекс. У T все индексы начинаются с TenantId, кроме явно глобальных ключей поиска. Индексировать также все FK. Изменяемые записи имеют Version bigint для optimistic concurrency. Обязательные поля NOT NULL кроме отмеченных ? или условных связей. FK ON DELETE RESTRICT, каскадов нет. Сроки очистки утвердить по [SECURITY](SECURITY.md).
+
+|Сущность|Область и данные|Индексы и инварианты|Жизненный цикл|
+|---|---|---|---|
+|User|G, учётная запись Identity, NormalizedEmail?, EmailConfirmed, PasswordHash?, SecurityStamp, State, lockout|U непустой NormalizedEmail, активному нужен подтверждённый способ|Блокировать, обезличивать после проверки оснований|
+|Login|G, внешний вход UserId→User, Provider, Subject, PrivateChatId?|U Provider+Subject, U UserId+Provider, Telegram Subject = неизменяемый user id|Отвязать после повторной проверки, удалить идентификатор после отзыва|
+|Session|G, UserId→User, TokenHash, ActiveTenantId? и MemberId?→TenantMember, LastSeen, Expires, RevokedAt?|U TokenHash, I UserId+Expires, выбранное членство того же User через тройной FK, оба поля вместе|Отзыв, очистка истёкших|
+|Challenge|G, UserId?→User, SessionId?→Session, Purpose, Hash, BrowserHash, Target?, Expires, UsedAt?|U Hash, I Expires, для привязки нужны пользователь и сессия|Атомарно погасить, очистить после TTL|
+|Tenant|G, корень пространства, Name, CurrencyCode, Zone, CutoffHours, LateFeeMode, NoShowPct, RequestTTL, State|I State, зона IANA, порог ≥0 (по умолчанию 24 ч), TTL >0 (2 ч по умолчанию)|Закрыть с отзывом прав, сохранить историю|
+|TenantMember|T, UserId→User, Role, State|Глобальный I UserId, U UserId, U Id+UserId, частичный U TenantId для активного Owner, в MVP также для любого активного участника|Отзывать без удаления, активировать Tenant только с владельцем|
+|Student|T, карточка, Name, Contact?, LegalStatus, BasisVersion?, EvidenceRef?, CheckedAt?, Price, CutoffOverride?, FeeOverride?, ArchivedAt?|I ArchivedAt+Name, Price ≥0, порог ≥0|Архив после разрешения будущих записей, сохранить расчёты|
+|StudentAccess|T, StudentId→Student, UserId→User, Kind, VerifiedAt, RevokedAt?|Глобальный I UserId для выбора пространства, U активная пара StudentId+UserId, частичные U StudentId и U UserId для активного Self|Отзыв связи без удаления карточки. Guardian зарезервирован и запрещён в MVP|
+|Invitation|T, StudentId→Student, IssuerId→TenantMember, Hash, Expires, UsedBy?→User, UsedAt?, RevokedAt?|Глобальный U Hash, I StudentId+Expires, одно погашение|Аннулировать при перевыпуске, очистить секрет по сроку|
+
+Identity использует адаптированные User и Login, роли пространства хранятся в TenantMember. Стандартные дополнительные таблицы Identity при выборе стандартного store проверить отдельно в snapshot. Пароли никогда не хранятся открыто.
+
+|Сущность|Область и данные|Индексы и инварианты|Жизненный цикл|
+|---|---|---|---|
+|Availability|T, MemberId→TenantMember, Weekday, LocalTime, Zone, Minutes, From, Until?, Blocked|I MemberId+Weekday+From, день 1..7, Minutes >0, Until ≥ From|Закрывать интервал действия|
+|Slot|T, MemberId→TenantMember, AvailabilityId?→Availability, Start, End, State|U MemberId+Start+End, I State+Start, End > Start, диапазон [Start,End)|Закрывать, сохранять при ссылках|
+|BookingRequest|T, MemberId→TenantMember, SlotId→Slot, StudentId→Student, Status, Expires, DecidedBy?→TenantMember, DecidedAt?, Note?, Price, Cutoff, FeeMode, NoShowPct, Kind, SourceLessonId?→Lesson, SourceVersion?|I Status+Expires, U SlotId при Pending, Expires > CreatedAt, Price ≥0|Хранить терминальные решения|
+|Occupancy|T, SlotId→Slot, MemberId→TenantMember, Span tstzrange, Kind, RequestId?→BookingRequest, LessonId?→Lesson|U SlotId, U RequestId, U LessonId, исключение пересечений ниже. Hold только с заявкой, Lesson только с уроком, Block без обоих, MoveUnion с обеими ссылками|Операционная запись, удалять при освобождении в транзакции|
+|Series|T, MemberId→TenantMember, StudentId→Student, Weekday, LocalTime, Zone, Minutes, From, Until?, State|I MemberId+From, положительная длительность, Until отсутствует либо ≥ From|Закрывать. При разделении сохранять обе части|
+|Lesson|T, MemberId→TenantMember, SlotId→Slot, StudentId→Student, SeriesId?→Series, OriginalDate?, Exception, RequestId?→BookingRequest, Status, Price?, Cutoff, FeeMode, NoShowPct, Zone, Imported|U RequestId, U SeriesId+OriginalDate для серии, I StudentId+Status, цена ≥0 и обязательна кроме исторического импорта|Терминальные экземпляры сохранять|
+|LessonEvent|T, LessonId→Lesson, ActorId?→User, Type, Before, After, Reason?, At|U LessonId+Version урока, I At, снимки времени, статуса, политики и цены|Только добавление, архив вместе с уроком|
+|LedgerEntry|T, StudentId→Student, LessonId?→Lesson, AuthorId→TenantMember, TeacherId→TenantMember, CurrencyCode, Kind, Delta bigint, At, RecordedAt, ReversesId?→LedgerEntry, ReplacementForReversalId?→LedgerEntry, Reason?, OperationKey|U OperationKey, U ReversesId, U ReplacementForReversalId, частичный U LessonId для Charge/LateFee/NoShowFee без ссылок на сторно или замену, I TeacherId+StudentId+At и I At+Kind, валюта RUB, Delta ≠0|UPDATE/DELETE запрещены роли приложения. Сторно новой строкой|
+
+Для Occupancy требуется btree_gist и EXCLUDE USING gist (TenantId WITH =, MemberId WITH =, Span WITH &&). Span конечный непустой [). Обычно он точно повторяет Slot. Отложенный constraint trigger при изменении любой связанной таблицы проверяет взаимную однозначность Block↔Blocked, Lesson↔Confirmed и Hold↔Pending с совпадением слотов. Единственное исключение — MoveUnion одновременно покрывает Confirmed и Pending Move. SlotId указывает цель, исходный слот доступен через LessonId. Требуются пересечение, разные интервалы, точное объединение и совпадение SourceLessonId. Для раздельных интервалов остаются две записи. При замене сначала удалить прежнюю занятость под блокировкой, затем вставить новую в той же транзакции. GiST проверяется сразу. Время исторических слотов неизменно.
+
+В дополнение к TenantId включить MemberId в FK Slot→Availability, Lesson/BookingRequest/Occupancy→Slot и Occupancy→заявка/урок. В FK Lesson→Series, Lesson→исходную New и Move→Lesson включить MemberId и StudentId. При создании сверять слот New с уроком, после переноса сохранять RequestId. Для каждого целевого набора колонок нужен соответствующий безусловный UNIQUE. Активность преподавателя проверять при записи, исторические ссылки сохранять. Активная StudentAccess требует VerifiedAt и отсутствия RevokedAt.
+
+|Сущность|Область и данные|Индексы и инварианты|Жизненный цикл|
+|---|---|---|---|
+|WebNotice|T, MemberId→TenantMember, EventKey, Kind, ResourceRef, ReadAt?|U MemberId+EventKey, I MemberId+ReadAt+CreatedAt, права проверять при открытии|Очистка по сроку без удаления решения|
+|Command|T, ActorId→User, Operation, Key, PayloadHash, ResultRef|U ActorId+Operation+Key, результат — непривилегированная ссылка, I CreatedAt|Хранить весь период повтора, финансовые ключи постоянно в журнале|
+|BotAction|T, UserId→User, AccessId?→StudentAccess либо MemberId?→TenantMember, Hash, Action, ResourceRef, ExpectedVersion, Expires, UsedAt?|Глобальный U Hash, I Expires, строго одна связь с этим User|Одноразовая, очистить по TTL|
+|Inbox|G, BotId, KeyType, ExternalKey, Expires?, State, Ack, ReceivedAt|U BotId+KeyType+ExternalKey, I ReceivedAt, тип Update хранит update_id строкой, тип Nonce — nonce подписи до конца окна, без полного сообщения|Оставить компактные ключи дедупликации|
+|Outbox|M, InboxId?→Inbox, RecipientId→User, Channel, EventKey, SubjectRef?, DueAt, Status, LeaseHash?, LeaseUntil?, Attempts, ErrorCode?|Глобальный U EventKey с областью, адресатом, типом и версией, глобальные I Status+DueAt и LeaseUntil для очереди, Attempts ≥0|После доставки очистить payload, сохранить ключ. Dead до разбора|
+|Audit|M, ActorId?→User, Action, ResourceRef?, Outcome, TraceId, At|I At, I ActorId+At, I TraceId, для системы фиксировать источник|Только добавление, защищённый архив, удаление по политике|
+
+Поля Ref — тип и ID для трассировки или повторной загрузки, не дают прав и не заменяют доменные FK. Для почты подтверждения Outbox ссылается на ожидающего пользователя, одноразовый материал хранить зашифрованным до отправки. Для глобального поиска ключа и выбора очереди — ограниченные функции из SECURITY.
+
+## Переход к EF Core Migrations
+
+A2 создаёт начальную миграцию и snapshot на пустой отдельной БД, A3 и следующие задачи добавляют последовательные изменения модели. Единственный migrator с DDL, runtime без DDL и EnsureCreated. Проверить установку с нуля, повтор без изменений, версию схемы и синтетические fixtures. Не применять Initial поверх EnsureCreated. Старую тестовую БД оставить без изменений и без подключения к SaaS. Импорт, ручное заполнение истории миграций и удаление не входят в план. Таблица соответствия выше справочная. При отдельном решении о переносе сначала проверить восстановление копии и согласовать карту данных. Любое удаление требует отдельного разрешения.
+
+## Ограничения v1.2
+
+- LateFeeMode, FeeMode и заданный FeeOverride допускают только 0 или 100. NoShowPct от 0 до 100 включительно, целое значение с шагом 1. Снимки BookingRequest и Lesson обязательны для новых записей. LedgerEntry.TeacherId обозначает преподавателя счёта независимо от автора. Сверять с преподавателем урока, все агрегаты и корректировки ограничивать тем же счётом.
+- Kind=New исключает SourceLessonId и SourceVersion. Только New создаёт Lesson по RequestId. Move требует оба поля и совпадение ученика и преподавателя с оригиналом. Частичный U SourceLessonId при Pending и Kind=Move. После Approved проверять перемещение по LessonEvent с идентификатором заявки. Исторические ссылки на исходную заявку сохранять. NoShow терминален.
+- Invitation хранит только хеш токена. Использование и отзыв взаимоисключающие, UsedBy и UsedAt заполняются вместе. Частичный U StudentId для непогашенной и неотозванной ссылки, при перевыпуске закрывать также просроченные. Активная StudentAccess создаётся сразу.
+
+### Валюта и журнал
+
+Tenant.CurrencyCode обязателен, фиксируется при создании, в бете CHECK на RUB. LedgerEntry(TenantId, CurrencyCode) ссылается на UNIQUE Tenant(Id, CurrencyCode). Цены и операции хранятся целыми минимальными единицами валюты пространства, в бете копейками. Для будущих пространств возможно расширить список ISO 4217 и масштаб единицы. Смена валюты, конвертация и смешанные расчёты исключены.
+
+LedgerEntry(TenantId, LessonId, TeacherId, StudentId) → UNIQUE Lesson(TenantId, Id, MemberId, StudentId). Payment положителен без урока, исходное списание отрицательно и требует урока соответствующего терминального статуса. При commit проверять сумму по снимку и ровно одно исходное списание при ненулевой плате, ноль строк при бесплатном исходе. Уникальность по LessonId общая для трёх типов списания. Ссылки сторно и замены взаимоисключающие, включают TenantId, TeacherId и StudentId с соответствующим UNIQUE цели. Под блокировкой оригинала проверять тот же урок (включая NULL), класс, точное отрицание суммы для сторно и единственную замену по сторно. Запретить циклы и сторно сторно. Исправление неверного ученика создаёт независимый платёж после сторно.

@@ -15,3 +15,11 @@
 ## Codex Cloud
 
 Перед сборкой или тестированием следуй [инструкции по подготовке окружения](docs/development/CODEX_ENVIRONMENT.md).
+
+## Проектирование EduFlow SaaS v1.2
+
+- [Требования и открытые решения](docs/PRD.md) · [Правила расписания и финансов](docs/BUSINESS_RULES.md)
+- [Архитектура](docs/ARCHITECTURE.md) · [База данных](docs/DATABASE.md) · [Безопасность](docs/SECURITY.md)
+- [Информационная архитектура](docs/DESIGN.md) · [План задач](docs/ROADMAP.md) · [Тестирование](docs/TESTING.md)
+
+Product Owner утвердил EduFlow SaaS Architecture v1.2 как основу разработки. Параметры приглашений, восстановления доступа и юридические вопросы требуют отдельного согласования в соответствующих задачах. Сверяй утверждённый объём с PRD.
