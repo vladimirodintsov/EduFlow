@@ -1,0 +1,18 @@
+-- Run once as administrator in a fresh, dedicated PostgreSQL 16 cluster.
+CREATE ROLE eduflow_migrator LOGIN;
+CREATE ROLE eduflow_runtime LOGIN NOINHERIT;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+DO $$
+BEGIN
+    EXECUTE format('REVOKE CREATE, TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+END $$;
+GRANT USAGE, CREATE ON SCHEMA public TO eduflow_migrator;
+GRANT USAGE ON SCHEMA public TO eduflow_runtime;
+CREATE SCHEMA ef AUTHORIZATION eduflow_migrator;
+GRANT USAGE ON SCHEMA ef TO eduflow_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE eduflow_migrator IN SCHEMA ef
+    GRANT SELECT ON TABLES TO eduflow_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE eduflow_migrator IN SCHEMA public
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO eduflow_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE eduflow_migrator IN SCHEMA public
+    GRANT USAGE ON SEQUENCES TO eduflow_runtime;

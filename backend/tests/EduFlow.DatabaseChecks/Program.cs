@@ -1,0 +1,74 @@
+using Npgsql;
+
+var socket = args[0];
+if (!Path.IsPathRooted(socket) || !File.Exists(Path.Combine(socket, "db", "postmaster.pid")))
+    throw new ArgumentException("Expected temporary check.sh cluster");
+
+async Task<NpgsqlConnection> Connect(string database, string user = "ef")
+{
+    var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder
+        { Host = socket, Database = database, Username = user }.ConnectionString);
+    await connection.OpenAsync();
+    return connection;
+}
+
+await using var admin = await Connect("postgres");
+async Task<object?> Sql(string sql, NpgsqlConnection? connection = null)
+{
+    await using var command = new NpgsqlCommand(sql, connection ?? admin);
+    return await command.ExecuteScalarAsync();
+}
+
+if (args[1] == "prepare")
+{
+    await Sql("CREATE DATABASE eduflow_a2");
+    await using var fresh = await Connect("eduflow_a2");
+    await Sql(File.ReadAllText("scripts/db/bootstrap.sql"), fresh);
+    await Sql("CREATE DATABASE legacy");
+    await using var legacy = await Connect("legacy");
+    await Sql("GRANT CREATE ON SCHEMA public TO eduflow_migrator", legacy);
+    await Sql("""CREATE TABLE "Tutors" (id int primary key); INSERT INTO "Tutors" VALUES (42)""", legacy);
+    await RejectDdl(legacy);
+    return;
+}
+
+await using var old = await Connect("legacy");
+if (await Sql("""
+    SELECT (SELECT array_agg(id) FROM "Tutors") = ARRAY[42]
+       AND (SELECT count(*) FROM pg_tables WHERE schemaname IN ('public','ef')) = 1
+    """, old) is not true)
+    throw new Exception("Legacy schema or data changed");
+
+await using var runtime = await Connect("eduflow_a2", "eduflow_runtime");
+if (await Sql("""
+    SELECT (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_InitialCreate') = 1
+       AND NOT pg_has_role(current_user, 'eduflow_migrator', 'MEMBER')
+       AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
+       AND NOT EXISTS (SELECT FROM pg_namespace WHERE has_schema_privilege(oid, 'CREATE'))
+       AND NOT EXISTS (SELECT FROM pg_tables WHERE tableowner = current_user)
+    """, runtime) is not true)
+    throw new Exception("Invalid history or runtime privileges");
+
+foreach (var statement in new[] {
+    "CREATE TABLE public.forbidden (id int)",
+    """ALTER TABLE "Tutors" ADD forbidden int""",
+    """DELETE FROM ef."__EFMigrationsHistory" WHERE false"""
+})
+{
+    try
+    {
+        await Sql(statement, runtime);
+        throw new Exception($"Runtime allowed: {statement}");
+    }
+    catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InsufficientPrivilege) { }
+}
+
+await using var owner = await Connect("eduflow_a2");
+await RejectDdl(owner);
+Console.WriteLine("Migration history, legacy data and runtime privileges verified.");
+
+Task RejectDdl(NpgsqlConnection connection) => Sql("""
+    CREATE FUNCTION forbid_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$
+    BEGIN RAISE EXCEPTION 'Unexpected DDL after migration'; END $$;
+    CREATE EVENT TRIGGER forbid_ddl ON ddl_command_start EXECUTE FUNCTION forbid_ddl();
+    """, connection);

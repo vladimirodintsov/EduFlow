@@ -1,17 +1,32 @@
-version: "3.9"
-
 services:
   postgres:
     image: postgres:16-alpine
     container_name: eduflow-postgres
     environment:
-      POSTGRES_DB: eduflow
+      POSTGRES_DB: eduflow_a2
       POSTGRES_USER: eduflow
       POSTGRES_PASSWORD: changeme
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
-      - eduflow_pgdata:/var/lib/postgresql/data
+      - eduflow_a2_pgdata:/var/lib/postgresql/data
+      - ./scripts/db/bootstrap.sql:/docker-entrypoint-initdb.d/01-bootstrap.sql:ro
+      - ./scripts/db/local-passwords.sql:/docker-entrypoint-initdb.d/02-local.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "eduflow", "-d", "eduflow_a2"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrator:
+    build:
+      context: ./backend
+      dockerfile: src/EduFlow.Migrator/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__Migrator: "Host=postgres;Database=eduflow_a2;Username=eduflow_migrator;Password=local-migrator"
 
   api:
     build:
@@ -19,9 +34,10 @@ services:
       dockerfile: src/EduFlow.Api/Dockerfile
     container_name: eduflow-api
     depends_on:
-      - postgres
+      migrator:
+        condition: service_completed_successfully
     environment:
-      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=eduflow;Username=eduflow;Password=changeme"
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=eduflow_a2;Username=eduflow_runtime;Password=local-runtime"
     ports:
       - "5000:8080"
 
@@ -45,4 +61,4 @@ services:
       - "5173:5173"
 
 volumes:
-  eduflow_pgdata:
+  eduflow_a2_pgdata:
