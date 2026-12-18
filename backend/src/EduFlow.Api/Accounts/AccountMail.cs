@@ -112,7 +112,7 @@ internal sealed class AccountCleanup(
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var db = scope.ServiceProvider.GetRequiredService<AccountsDbContext>();
                 var now = clock.GetUtcNow();
                 // Keep expired rows briefly so their issuance still counts against the mail limit.
                 await db.AccountChallenges.Where(c => c.ExpiresAt < now.AddHours(-1)).ExecuteDeleteAsync(stoppingToken);

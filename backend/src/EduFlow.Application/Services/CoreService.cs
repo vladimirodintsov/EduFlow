@@ -13,12 +13,14 @@ namespace EduFlow.Application.Interfaces;
 public class CoreService : ICoreService
 {
     private readonly DbContext _db;
-    private readonly AppSettings _config;
+    private readonly TenantContext _context;
+    private readonly string _botUsername;
 
-    public CoreService(DbContext db, AppSettings config)
+    public CoreService(DbContext db, TenantContext context, string botUsername = "eduflow_bot")
     {
         _db = db;
-        _config = config;
+        _context = context;
+        _botUsername = botUsername;
     }
 
     private DbSet<T> Set<T>() where T : class => _db.Set<T>();
@@ -26,9 +28,9 @@ public class CoreService : ICoreService
     /// <summary>Локальное время занятия как DateTime (в MVP работаем в таймзоне сервера).</summary>
     private static DateTime ToLocal(DateOnly d, TimeOnly t) => d.ToDateTime(t);
 
-    // Temporary server-selected synthetic profile. No client-selected tenant.
+    // Profile follows the verified Owner membership for this operation.
     private IQueryable<Tutor> Profile => Set<Tutor>().Where(t =>
-        t.Id == _config.SyntheticTutorId && t.Member.Role == MemberRole.Owner &&
+        t.TenantId == _context.TenantId && t.Id == _context.MemberId && t.Member.Role == MemberRole.Owner &&
         t.Member.State == MemberState.Active && t.Member.Tenant.State == TenantState.Active);
 
     public Task<Tutor> GetTutorAsync() =>
@@ -64,6 +66,12 @@ public class CoreService : ICoreService
         var list = await Students
             .OrderByDescending(s => s.CreatedAt).ToListAsync();
         return list.Select(Map).ToList();
+    }
+
+    public async Task<StudentDto?> GetStudentAsync(Guid id)
+    {
+        var student = await Students.SingleOrDefaultAsync(s => s.Id == id);
+        return student is null ? null : Map(student);
     }
 
     public async Task<StudentDto> CreateStudentAsync(CreateStudentDto dto)
@@ -276,7 +284,7 @@ public class CoreService : ICoreService
         };
         Set<InviteLink>().Add(link);
         await _db.SaveChangesAsync();
-        var startLink = $"https://t.me/{_config.BotUsername}?start=inv_{code}";
+        var startLink = $"https://t.me/{_botUsername}?start=inv_{code}";
         return new InviteLinkDto(studentId, student.Name, code, startLink, link.ExpiresAt);
     }
 

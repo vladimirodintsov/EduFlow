@@ -32,9 +32,12 @@ internal static class TelegramChecks
 
     public static async Task RunAsync(NpgsqlConnection db)
     {
-        Environment.SetEnvironmentVariable("ConnectionStrings__Default", db.ConnectionString);
+        var settings = new NpgsqlConnectionStringBuilder(db.ConnectionString);
+        settings.Username = "eduflow_runtime";
+        Environment.SetEnvironmentVariable("ConnectionStrings__Default", settings.ConnectionString);
+        settings.Username = "eduflow_accounts";
+        Environment.SetEnvironmentVariable("ConnectionStrings__Accounts", settings.ConnectionString);
         Environment.SetEnvironmentVariable("Accounts__PublicOrigin", Origin.GetLeftPart(UriPartial.Authority));
-        Environment.SetEnvironmentVariable("App__SyntheticTutorId", Guid.NewGuid().ToString());
 
         var clock = new TestClock();
         var mail = new CapturedMail();

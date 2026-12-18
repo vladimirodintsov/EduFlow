@@ -63,37 +63,23 @@ psql -X -v ON_ERROR_STOP=1 -d eduflow_a2 -f scripts/db/bootstrap.sql -f scripts/
 dotnet tool restore
 ConnectionStrings__Migrator='Host=localhost;Database=eduflow_a2;Username=eduflow_migrator;Password=local-migrator' \
   dotnet run --project backend/src/EduFlow.Migrator
-export App__SyntheticTutorId="$(uuidgen)"
-ASPNETCORE_ENVIRONMENT=Development dotnet run --no-launch-profile --project backend/src/EduFlow.Api
+dotnet dev-certs https
+ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=https://localhost:5001 \
+  Accounts__PublicOrigin=https://localhost:5001 dotnet run --no-launch-profile --project backend/src/EduFlow.Api
 ```
 
 Первые две команды выполняются один раз. [Работа с миграциями](docs/DATABASE.md#миграции-ef-core-в-a2).
-Для повторных запусков сохраните тот же App__SyntheticTutorId. Новый UUID создаёт отдельный синтетический профиль в Development. До A6 используйте только тестовые данные.
+Используйте только синтетические данные. Для полного прогона с тестовым аккаунтом выполните `bash scripts/codex/check.sh`. Cookie-сессия и выбор пространства описаны в [API A6](docs/ARCHITECTURE.md#api-рабочих-пространств-a6).
 
-**Telegram-бот (Python)**
-```bash
-cd telegram-bot
-python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env      # вписать BOT_TOKEN, при необходимости API_BASE_URL
-python main.py
-```
-
-**Frontend**
-```bash
-cd frontend
-npm install
-npm run dev
-```
+Клиенты Vue и Telegram-бот ещё используют старые контракты. Для них в плане предусмотрены A7 и T0. Проверки сборки и импорта запускаются из `scripts/codex/check.sh`.
 
 ## Через Docker Compose
 
 ```bash
-# Задайте TELEGRAM_BOT_TOKEN в .env для запуска бота
-docker compose up --build
+docker compose up --build api
 ```
 
 PostgreSQL использует отдельный том eduflow_a2_pgdata и БД eduflow_a2.
 Старый том eduflow_pgdata оставьте отключённым. Не выполняйте down -v.
 После готовности PostgreSQL запускается migrator. API стартует после его успешного выхода.
-Локальные адреса API и frontend — http://localhost:5000 и http://localhost:5173.
+Порт контейнера API опубликован на 5000 для прокси. Для запросов Accounts используйте HTTPS-стенд или локальный HTTPS-запуск выше. Для тома A5 сначала подготовьте [роли A6](docs/DATABASE.md#миграция-tenantisolation-a6).

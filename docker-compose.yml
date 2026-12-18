@@ -38,7 +38,7 @@ services:
         condition: service_completed_successfully
     environment:
       ASPNETCORE_ENVIRONMENT: Development
-      App__SyntheticTutorId: "bc3219d9-ee70-46de-9a09-3a46a836ab03"
+      ConnectionStrings__Accounts: "Host=postgres;Port=5432;Database=eduflow_a2;Username=eduflow_accounts;Password=local-accounts"
       ConnectionStrings__Default: "Host=postgres;Port=5432;Database=eduflow_a2;Username=eduflow_runtime;Password=local-runtime"
     ports:
       - "5000:8080"

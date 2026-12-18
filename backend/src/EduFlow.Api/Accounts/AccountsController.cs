@@ -1,6 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net.Mail;
 using System.Security.Claims;
+using EduFlow.Api.Workspaces;
+using System.Text.Json.Serialization;
 using EduFlow.Domain.Entities;
 using EduFlow.Infrastructure.Accounts;
 using Microsoft.AspNetCore.Antiforgery;
@@ -71,8 +73,33 @@ public sealed class AccountsController(AccountService accounts, AccountSessions 
 
     [Authorize(AuthenticationSchemes = AccountAuthentication.SchemeName)]
     [HttpGet("me")]
-    public async Task<IActionResult> Me(CancellationToken ct) =>
-        Ok(new { userId = UserId, memberships = await sessions.MembershipsAsync(UserId, ct) });
+    public async Task<IActionResult> Me(CancellationToken ct)
+    {
+        var session = await sessions.GetCurrentAsync(UserId, SessionId, ct);
+        if (session is null)
+            return Unauthorized();
+        var memberships = await sessions.MembershipsAsync(UserId, ct);
+        return Ok(new
+        {
+            userId = UserId,
+            memberships,
+            activeMembershipId = memberships.Any(m => m.MembershipId == session.ActiveMemberId)
+                ? session.ActiveMemberId : null,
+            session.WorkspaceVersion
+        });
+    }
+
+    [Authorize(AuthenticationSchemes = AccountAuthentication.SchemeName)]
+    [HttpPost("session/workspace")]
+    public async Task<IActionResult> SelectWorkspace(WorkspaceRequestSelection request, CancellationToken ct)
+    {
+        if (!WorkspaceHttp.TryVersion(Request, out var version))
+            return WorkspaceHttp.VersionRequired();
+        var result = await sessions.SelectWorkspaceAsync(UserId, SessionId, request.MembershipId, version, ct);
+        return result.Result == WorkspaceResult.Allowed
+            ? Ok(new { result.WorkspaceVersion })
+            : WorkspaceHttp.Reject(result.Result);
+    }
 
     [Authorize(AuthenticationSchemes = AccountAuthentication.SchemeName)]
     [HttpPost("auth/logout")]
@@ -165,5 +192,8 @@ public sealed class AccountsController(AccountService accounts, AccountSessions 
         [Required, StringLength(256)] string Password);
     public sealed record PasswordChallenge([Required, StringLength(64, MinimumLength = 64)] string Token,
         [Required, StringLength(256, MinimumLength = 12)] string Password);
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record WorkspaceRequestSelection(Guid MembershipId);
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record WorkspaceRequest([Required, StringLength(120)] string Name);
 }

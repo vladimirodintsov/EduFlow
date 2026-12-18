@@ -38,6 +38,9 @@ public class AccountSession
     public DateTimeOffset LastSeenAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
+    public Guid? ActiveTenantId { get; set; }
+    public Guid? ActiveMemberId { get; set; }
+    public long WorkspaceVersion { get; set; }
 }
 
 public class AccountAudit

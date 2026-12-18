@@ -1,3 +1,4 @@
+using EduFlow.Application.Interfaces;
 using EduFlow.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,6 +7,39 @@ namespace EduFlow.Infrastructure.Persistence;
 public class AppDbContext : DbContext
 {
     public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+    protected AppDbContext(DbContextOptions options) : base(options) { }
+
+    public TenantContext? TenantContext { get; internal set; }
+    private Guid? TenantId => TenantContext?.TenantId;
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ValidateTenantChanges();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        ValidateTenantChanges();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    protected virtual void ValidateTenantChanges()
+    {
+        foreach (var entry in ChangeTracker.Entries().Where(e =>
+            e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        {
+            var ownership = entry.Entity switch
+            {
+                ITenantRecord => entry.Property(nameof(ITenantRecord.TenantId)),
+                Tenant => entry.Property(nameof(Tenant.Id)),
+                _ => null
+            };
+            if (ownership is not null && (TenantId is null || !Equals(ownership.CurrentValue, TenantId) ||
+                (entry.State != EntityState.Added && !Equals(ownership.OriginalValue, TenantId))))
+                throw new InvalidOperationException("Tenant write is outside the current workspace.");
+        }
+    }
 
     public DbSet<Tutor> Tutors => Set<Tutor>();
     public DbSet<Student> Students => Set<Student>();
@@ -27,6 +61,8 @@ public class AppDbContext : DbContext
         void Scoped<T>() where T : class, ITenantRecord
         {
             var e = model.Entity<T>();
+            e.HasQueryFilter(x => x.TenantId == TenantId);
+            e.Property(x => x.TenantId).IsConcurrencyToken();
             e.HasAlternateKey(x => new { x.TenantId, x.Id });
             e.HasOne<Tenant>(typeof(T) == typeof(TenantMember) ? nameof(TenantMember.Tenant) : null)
                 .WithMany().HasForeignKey(x => x.TenantId);
@@ -77,6 +113,11 @@ public class AppDbContext : DbContext
 
         model.Entity<AccountSession>(e =>
         {
+            e.HasOne<TenantMember>().WithMany()
+                .HasForeignKey(s => new { s.ActiveTenantId, s.ActiveMemberId, s.UserId })
+                .HasPrincipalKey(m => new { m.TenantId, m.Id, m.UserId });
+            e.ToTable(t => t.HasCheckConstraint("CK_Session_Workspace",
+                """("ActiveTenantId" IS NULL) = ("ActiveMemberId" IS NULL) AND "WorkspaceVersion" >= 0"""));
             e.HasIndex(s => s.TokenHash).IsUnique();
             e.HasIndex(s => new { s.UserId, s.ExpiresAt });
             e.HasIndex(s => s.ExpiresAt);
@@ -94,6 +135,7 @@ public class AppDbContext : DbContext
 
         model.Entity<Tenant>(e =>
         {
+            e.HasQueryFilter(t => t.Id == TenantId);
             e.Property(t => t.State).HasConversion<string>();
             e.HasIndex(t => t.State);
             e.HasIndex(t => t.ProvisionedForUserId).IsUnique();
@@ -121,7 +163,6 @@ public class AppDbContext : DbContext
             e.Property(m => m.Role).HasConversion<string>();
             e.Property(m => m.State).HasConversion<string>();
             e.HasIndex(m => new { m.TenantId, m.UserId }).IsUnique();
-            e.HasIndex(m => new { m.TenantId, m.Id, m.UserId }).IsUnique();
             e.HasIndex(m => m.TenantId, "UX_ActiveOwner").IsUnique()
                 .HasFilter("\"State\" = 'Active' AND \"Role\" = 'Owner'");
             e.HasIndex(m => m.TenantId, "UX_ActiveMember").IsUnique()

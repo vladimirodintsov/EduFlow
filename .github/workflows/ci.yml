@@ -56,7 +56,8 @@ jobs:
           grep -F "A3 upgrade, synthetic profiles, FK, membership and archive checks passed." "$RUNNER_TEMP/check.log"
           grep -F "A4 accounts, challenges, sessions and workspace checks passed." "$RUNNER_TEMP/check.log"
           grep -F "A5 Telegram OIDC and credential checks passed." "$RUNNER_TEMP/check.log"
-          grep -Eq '^RESULT: PASS=(5[3-9]|[6-9][0-9]|[1-9][0-9]{2,}) FAIL=0$' "$RUNNER_TEMP/check.log"
+          grep -F "A6 tenant isolation checks passed." "$RUNNER_TEMP/check.log"
+          grep -Eq '^RESULT: PASS=(5[4-9]|[6-9][0-9]|[1-9][0-9]{2,}) FAIL=0$' "$RUNNER_TEMP/check.log"
 
       - name: Check tracked files
         id: tree

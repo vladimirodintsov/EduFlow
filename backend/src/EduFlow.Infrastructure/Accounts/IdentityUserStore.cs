@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace EduFlow.Infrastructure.Accounts;
 
 // The random account id also provides a stable internal Identity username.
-public sealed class IdentityUserStore(AppDbContext db) :
+public sealed class IdentityUserStore(AccountsDbContext db) :
     IUserEmailStore<User>, IUserPasswordStore<User>, IUserSecurityStampStore<User>, IUserLockoutStore<User>
 {
     public void Dispose() { }

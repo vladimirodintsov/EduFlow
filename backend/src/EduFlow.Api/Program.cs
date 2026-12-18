@@ -1,5 +1,5 @@
 using EduFlow.Api.Accounts;
-using EduFlow.Application.Interfaces;
+using EduFlow.Api.Workspaces;
 using EduFlow.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,22 +16,14 @@ var conn = builder.Configuration.GetConnectionString("Default");
 if (string.IsNullOrWhiteSpace(conn))
     throw new InvalidOperationException("Set ConnectionStrings__Default for the runtime role.");
 
+var accountsConn = builder.Configuration.GetConnectionString("Accounts");
 builder.Services.AddDbContext<AppDbContext>(o => DatabaseOptions.Configure(o, conn));
-
-// MVP: CoreService работает с абстрактным DbContext, чтобы Application не зависел от Infrastructure
-builder.Services.AddScoped<DbContext>(sp => sp.GetRequiredService<AppDbContext>());
-
-var profileId = builder.Environment.IsDevelopment()
-    ? builder.Configuration.GetValue<Guid?>("App:SyntheticTutorId")
-    : null;
-var appSettings = new AppSettings(
-    TutorName: builder.Configuration["App:TutorName"] ?? "Репетитор",
-    BotUsername: builder.Configuration["App:BotUsername"] ?? "eduflow_bot",
-    AdminToken: builder.Configuration["App:AdminToken"] ?? Environment.GetEnvironmentVariable("ADMIN_TOKEN") ?? "change-me-admin",
-    BotToken: builder.Configuration["App:BotToken"] ?? Environment.GetEnvironmentVariable("BOT_API_TOKEN") ?? "change-me-bot",
-    SyntheticTutorId: profileId);
-builder.Services.AddSingleton(appSettings);
-builder.Services.AddScoped<ICoreService, CoreService>();
+builder.Services.AddDbContext<AccountsDbContext>(o => DatabaseOptions.Configure(o, accountsConn ??
+    throw new InvalidOperationException("Set ConnectionStrings__Accounts for the separate Accounts role.")));
+builder.Services.AddScoped<TenantOperation>();
+builder.Services.AddScoped<WorkspaceScopeFilter>();
+builder.Services.AddAuthorization(options => options.AddPolicy(WorkspaceHttp.SessionPolicy, policy =>
+    policy.AddAuthenticationSchemes(AccountAuthentication.SchemeName).RequireAuthenticatedUser()));
 
 builder.Services.AddCors(options =>
 {
@@ -50,11 +42,8 @@ using (var scope = app.Services.CreateScope())
     if (expected.Length == 0 || !expected.SequenceEqual(await db.Database.GetAppliedMigrationsAsync()))
         throw new InvalidOperationException("Missing or incompatible database schema. Check the release and run EduFlow.Migrator.");
 
-    if (profileId is null || profileId == Guid.Empty)
-        throw new InvalidOperationException("Legacy API requires Development and App__SyntheticTutorId until A6.");
-    if (!await db.Tutors.AnyAsync(t => t.Id == profileId))
-        await SyntheticProfile.CreateAsync(db, profileId.Value, appSettings.TutorName);
-    await scope.ServiceProvider.GetRequiredService<ICoreService>().GetTutorAsync();
+    await DatabaseOptions.RequireRoleAsync(db, "eduflow_runtime");
+    await DatabaseOptions.RequireRoleAsync(scope.ServiceProvider.GetRequiredService<AccountsDbContext>(), "eduflow_accounts");
 }
 
 if (app.Environment.IsDevelopment())
@@ -74,7 +63,7 @@ app.Use(async (context, next) =>
 });
 app.UseCors();
 app.UseRateLimiter();
-app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1"), branch => branch.UseAuthentication());
+app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 

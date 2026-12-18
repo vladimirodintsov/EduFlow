@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace EduFlow.Infrastructure.Accounts;
 
 public sealed class AccountService(
-    AppDbContext db, UserManager<User> users, AccountSessions sessions,
+    AccountsDbContext db, UserManager<User> users, AccountSessions sessions,
     TimeProvider clock, LoginPadding padding)
 {
     public async Task<IssuedChallenge?> IssueAsync(

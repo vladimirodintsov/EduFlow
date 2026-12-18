@@ -16,3 +16,10 @@ ALTER DEFAULT PRIVILEGES FOR ROLE eduflow_migrator IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO eduflow_runtime;
 ALTER DEFAULT PRIVILEGES FOR ROLE eduflow_migrator IN SCHEMA public
     GRANT USAGE ON SEQUENCES TO eduflow_runtime;
+
+-- A6 uses a separate login for global identity and workspace discovery.
+CREATE ROLE eduflow_accounts LOGIN NOINHERIT;
+GRANT USAGE ON SCHEMA public TO eduflow_accounts;
+CREATE ROLE eduflow_workspace NOLOGIN NOINHERIT;
+GRANT eduflow_workspace TO eduflow_migrator WITH INHERIT FALSE;
+GRANT USAGE ON SCHEMA public TO eduflow_workspace;
