@@ -1,4 +1,7 @@
+using EduFlow.Domain.Entities;
+using EduFlow.Infrastructure.Accounts;
 using EduFlow.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -29,14 +32,39 @@ if (args[1] == "prepare")
     await using var fresh = await Connect("eduflow_a2");
     await Sql(File.ReadAllText("scripts/db/bootstrap.sql"), fresh);
     await fresh.CloseAsync();
-    foreach (var database in new[] { "upgrade", "unmapped", "a4upgrade" })
+    foreach (var database in new[] { "upgrade", "unmapped", "a4upgrade", "a5upgrade" })
     {
         await Sql($"CREATE DATABASE {database} TEMPLATE eduflow_a2");
         await using var connection = await Connect(database, "eduflow_migrator");
         var options = new DbContextOptionsBuilder<AppDbContext>();
         DatabaseOptions.Configure(options, connection.ConnectionString);
         await using var db = new AppDbContext(options.Options);
-        await db.GetService<IMigrator>().MigrateAsync(database == "a4upgrade" ? "ArchiveGuards" : "InitialCreate");
+        var baseline = database switch
+        {
+            "a4upgrade" => "ArchiveGuards",
+            "a5upgrade" => "AccountsIdentity",
+            _ => "InitialCreate"
+        };
+        await db.GetService<IMigrator>().MigrateAsync(baseline);
+        if (database == "a5upgrade")
+        {
+            var user = new User
+            {
+                Id = TelegramChecks.A4UserId, Email = TelegramChecks.A4Email,
+                NormalizedEmail = TelegramChecks.A4Email.ToUpperInvariant(), EmailConfirmed = true,
+                SecurityStamp = AccountSecret.Generate(), State = AccountState.Active
+            };
+            user.PasswordHash = new PasswordHasher<User>().HashPassword(user, TelegramChecks.Password);
+            var now = DateTimeOffset.UtcNow;
+            db.Users.Add(user);
+            db.AccountSessions.Add(new AccountSession
+            {
+                UserId = user.Id, TokenHash = AccountSecret.Hash(TelegramChecks.A4Session),
+                SecurityStamp = user.SecurityStamp, Device = "A4 session", StartedAt = now, LastSeenAt = now,
+                ExpiresAt = now.AddDays(1)
+            });
+            await db.SaveChangesAsync();
+        }
         if (database == "a4upgrade")
             await Sql("""INSERT INTO "Users" ("Id") VALUES ('10000000-0000-4000-8000-000000000001')""", connection);
         if (database == "unmapped")
@@ -66,6 +94,13 @@ if (args[1] == "accounts")
     return;
 }
 
+if (args[1] == "telegram")
+{
+    await using var connection = await Connect("a5upgrade", "eduflow_runtime");
+    await TelegramChecks.RunAsync(connection);
+    return;
+}
+
 await using var old = await Connect("legacy");
 if (await Sql("""
     SELECT (SELECT array_agg(id) FROM "Tutors") = ARRAY[42]
@@ -79,6 +114,7 @@ if (await Sql("""
        AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_MultiTenantFoundation') = 1
        AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_ArchiveGuards') = 1
        AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_AccountsIdentity') = 1
+       AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_TelegramOidcCredentials') = 1
        AND NOT pg_has_role(current_user, 'eduflow_migrator', 'MEMBER')
        AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
        AND NOT EXISTS (SELECT FROM pg_namespace WHERE has_schema_privilege(oid, 'CREATE'))

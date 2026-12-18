@@ -14,6 +14,8 @@ public class AppDbContext : DbContext
     public DbSet<InviteLink> InviteLinks => Set<InviteLink>();
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<TelegramLogin> TelegramLogins => Set<TelegramLogin>();
+    public DbSet<CredentialChallenge> CredentialChallenges => Set<CredentialChallenge>();
     public DbSet<AccountChallenge> AccountChallenges => Set<AccountChallenge>();
     public DbSet<AccountSession> AccountSessions => Set<AccountSession>();
     public DbSet<AccountAudit> AccountAudits => Set<AccountAudit>();
@@ -46,6 +48,25 @@ public class AppDbContext : DbContext
             e.Property(u => u.SecurityStamp).IsConcurrencyToken();
         });
 
+        model.Entity<TelegramLogin>(e =>
+        {
+            e.Property(l => l.Issuer).HasMaxLength(255).UseCollation("C");
+            e.Property(l => l.Subject).HasMaxLength(255).UseCollation("C");
+            e.HasIndex(l => new { l.Issuer, l.Subject }).IsUnique();
+            e.HasIndex(l => l.UserId).IsUnique();
+            e.HasOne<User>().WithMany().HasForeignKey(l => l.UserId);
+        });
+
+        model.Entity<CredentialChallenge>(e =>
+        {
+            e.Property(c => c.Purpose).HasConversion<string>();
+            e.Property(c => c.Target).HasMaxLength(255);
+            e.HasIndex(c => c.TokenHash).IsUnique();
+            e.HasIndex(c => c.ExpiresAt);
+            e.HasOne<User>().WithMany().HasForeignKey(c => c.UserId);
+            e.HasOne<AccountSession>().WithMany().HasForeignKey(c => c.SessionId);
+        });
+
         model.Entity<AccountChallenge>(e =>
         {
             e.Property(c => c.Purpose).HasConversion<string>();
@@ -66,6 +87,8 @@ public class AppDbContext : DbContext
         model.Entity<AccountAudit>(e =>
         {
             e.HasIndex(a => new { a.UserId, a.OccurredAt });
+            e.HasIndex(a => a.OccurredAt, "IX_PendingCredentialNotice").HasFilter("\"PendingNoticeEmail\" IS NOT NULL");
+            e.Property(a => a.PendingNoticeEmail).HasMaxLength(254);
             e.HasOne<User>().WithMany().HasForeignKey(a => a.UserId);
         });
 

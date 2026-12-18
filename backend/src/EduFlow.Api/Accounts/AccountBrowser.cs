@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace EduFlow.Api.Accounts;
 
-internal sealed record AccountOrigin(string Value)
+public sealed record AccountOrigin(string Value)
 {
     public static AccountOrigin Parse(string? configured)
     {

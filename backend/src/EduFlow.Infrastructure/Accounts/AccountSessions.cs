@@ -35,6 +35,7 @@ public sealed class AccountSessions(AppDbContext db, TimeProvider clock)
     public async Task RevokeDeviceAsync(Guid userId, Guid sessionId, CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await LockUserAsync(userId, ct);
         var now = clock.GetUtcNow();
         if (await RevokeAsync(userId, sessionId, now, ct) != 0)
         {
@@ -115,15 +116,31 @@ public sealed class AccountSessions(AppDbContext db, TimeProvider clock)
             SELECT * FROM "Users" WHERE "Id" = {userId} FOR UPDATE
             """).ToListAsync(ct)).SingleOrDefault();
 
-    internal void Audit(Guid userId, string action, DateTimeOffset now) =>
-        db.AccountAudits.Add(new AccountAudit { UserId = userId, Action = action, OccurredAt = now });
+    internal void Audit(Guid userId, string action, DateTimeOffset now, string? noticeEmail = null) =>
+        db.AccountAudits.Add(new AccountAudit
+        {
+            UserId = userId, Action = action, OccurredAt = now, PendingNoticeEmail = noticeEmail
+        });
+
+    internal Task<AccountSession?> FindActiveAsync(Guid userId, Guid sessionId, DateTimeOffset now, CancellationToken ct) =>
+        Active(now).AsNoTracking().SingleOrDefaultAsync(s => s.UserId == userId && s.Id == sessionId, ct);
+
+    internal Task<int> RevokeTokenAsync(string? token, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!AccountSecret.IsValid(token))
+            return Task.FromResult(0);
+        var hash = AccountSecret.Hash(token!);
+        return db.AccountSessions.Where(s => s.TokenHash == hash && s.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now), ct);
+    }
 
     private IQueryable<AccountSession> Active(DateTimeOffset now)
     {
         var idleCutoff = now - IdleLifetime;
         return db.AccountSessions.Where(s => s.RevokedAt == null && s.ExpiresAt > now &&
             s.LastSeenAt > idleCutoff && db.Users.Any(u => u.Id == s.UserId && u.State == AccountState.Active &&
-                u.EmailConfirmed && u.SecurityStamp == s.SecurityStamp));
+                u.SecurityStamp == s.SecurityStamp && ((u.EmailConfirmed && u.PasswordHash != null) ||
+                    db.TelegramLogins.Any(l => l.UserId == u.Id))));
     }
 }
 

@@ -5,19 +5,21 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EduFlow.Infrastructure.Accounts;
 
-// A4 uses email as the Identity lookup key and keeps workspace roles outside Identity.
+// The random account id also provides a stable internal Identity username.
 public sealed class IdentityUserStore(AppDbContext db) :
     IUserEmailStore<User>, IUserPasswordStore<User>, IUserSecurityStampStore<User>, IUserLockoutStore<User>
 {
     public void Dispose() { }
 
     public Task<string> GetUserIdAsync(User user, CancellationToken ct) => Task.FromResult(user.Id.ToString());
-    public Task<string?> GetUserNameAsync(User user, CancellationToken ct) => Task.FromResult(user.Email);
-    public Task SetUserNameAsync(User user, string? value, CancellationToken ct) => SetEmailAsync(user, value, ct);
-    public Task<string?> GetNormalizedUserNameAsync(User user, CancellationToken ct) => GetNormalizedEmailAsync(user, ct);
+    public Task<string?> GetUserNameAsync(User user, CancellationToken ct) => Task.FromResult<string?>(user.Id.ToString("N"));
+    public Task SetUserNameAsync(User user, string? value, CancellationToken ct) =>
+        value == user.Id.ToString("N") ? Task.CompletedTask : throw new NotSupportedException();
+    public Task<string?> GetNormalizedUserNameAsync(User user, CancellationToken ct) =>
+        Task.FromResult<string?>(user.Id.ToString("N").ToUpperInvariant());
     public Task SetNormalizedUserNameAsync(User user, string? value, CancellationToken ct) =>
-        SetNormalizedEmailAsync(user, value, ct);
-    public Task<User?> FindByNameAsync(string value, CancellationToken ct) => FindByEmailAsync(value, ct);
+        value == user.Id.ToString("N").ToUpperInvariant() ? Task.CompletedTask : throw new NotSupportedException();
+    public Task<User?> FindByNameAsync(string value, CancellationToken ct) => FindByIdAsync(value, ct);
     public Task<User?> FindByIdAsync(string id, CancellationToken ct) =>
         Guid.TryParse(id, out var key) ? db.Users.SingleOrDefaultAsync(u => u.Id == key, ct) : Task.FromResult<User?>(null);
 

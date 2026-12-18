@@ -13,17 +13,28 @@ internal static class AccountsSetup
         services.AddSingleton(AccountOrigin.Parse(config["Accounts:PublicOrigin"]));
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<AccountService>();
+        services.AddScoped<AccountCredentials>();
+        services.AddSingleton(TelegramOidcOptions.Load(config));
+        services.AddHttpClient<TelegramOidc>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(8);
+            client.MaxResponseContentBufferSize = 64 * 1024;
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false
+        }).RemoveAllLoggers();
         services.AddScoped<AccountSessions>();
         services.AddScoped<AccountCsrf>();
         services.AddScoped<IAccountMail, SmtpAccountMail>();
         services.AddSingleton<AccountMailQueue>();
         services.AddHostedService<AccountMailWorker>();
         services.AddHostedService<AccountCleanup>();
+        services.AddHostedService<AccountSecurityMailWorker>();
         services.AddSingleton<LoginPadding>();
         services.AddSingleton<IPasswordValidator<User>, CompromisedPasswordValidator>();
         services.AddIdentityCore<User>(options =>
         {
-            options.User.RequireUniqueEmail = true;
             options.User.AllowedUserNameCharacters = "";
             options.Password.RequiredLength = 12;
             options.Password.RequiredUniqueChars = 1;
