@@ -6,12 +6,6 @@ public interface ITenantRecord
     Guid TenantId { get; }
 }
 
-// A4 will extend this same UUID identity and table with Identity fields.
-public class User
-{
-    public Guid Id { get; set; }
-}
-
 public enum TenantState { Draft, Active, Closed }
 public enum MemberRole { Owner, Teacher }
 public enum MemberState { Active, Revoked }
@@ -19,6 +13,7 @@ public enum MemberState { Active, Revoked }
 public class Tenant
 {
     public Guid Id { get; set; }
+    public Guid? ProvisionedForUserId { get; set; }
     public required string Name { get; set; }
     public string CurrencyCode { get; set; } = "RUB";
     public string Zone { get; set; } = "Etc/UTC";

@@ -29,14 +29,16 @@ if (args[1] == "prepare")
     await using var fresh = await Connect("eduflow_a2");
     await Sql(File.ReadAllText("scripts/db/bootstrap.sql"), fresh);
     await fresh.CloseAsync();
-    foreach (var database in new[] { "upgrade", "unmapped" })
+    foreach (var database in new[] { "upgrade", "unmapped", "a4upgrade" })
     {
         await Sql($"CREATE DATABASE {database} TEMPLATE eduflow_a2");
         await using var connection = await Connect(database, "eduflow_migrator");
         var options = new DbContextOptionsBuilder<AppDbContext>();
         DatabaseOptions.Configure(options, connection.ConnectionString);
         await using var db = new AppDbContext(options.Options);
-        await db.GetService<IMigrator>().MigrateAsync("InitialCreate");
+        await db.GetService<IMigrator>().MigrateAsync(database == "a4upgrade" ? "ArchiveGuards" : "InitialCreate");
+        if (database == "a4upgrade")
+            await Sql("""INSERT INTO "Users" ("Id") VALUES ('10000000-0000-4000-8000-000000000001')""", connection);
         if (database == "unmapped")
             await Sql("""
                 INSERT INTO "Tutors" ("Id","Name","BotApiToken","CreatedAt")
@@ -48,6 +50,19 @@ if (args[1] == "prepare")
     await Sql("GRANT CREATE ON SCHEMA public TO eduflow_migrator", legacy);
     await Sql("""CREATE TABLE "Tutors" (id int primary key); INSERT INTO "Tutors" VALUES (42)""", legacy);
     await RejectDdl(legacy);
+    return;
+}
+
+if (args[1] == "accounts")
+{
+    await using var connection = await Connect("a4upgrade", "eduflow_runtime");
+    if (await Sql("""
+        SELECT count(*) = 1 FROM "Users"
+        WHERE "Id" = '10000000-0000-4000-8000-000000000001' AND "Email" IS NULL
+          AND NOT "EmailConfirmed" AND "PasswordHash" IS NULL AND "State" = 'Pending'
+        """, connection) is not true)
+        throw new Exception("A4 upgrade changed the existing A3 account");
+    await AccountChecks.RunAsync(connection);
     return;
 }
 
@@ -63,6 +78,7 @@ if (await Sql("""
     SELECT (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_InitialCreate') = 1
        AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_MultiTenantFoundation') = 1
        AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_ArchiveGuards') = 1
+       AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_AccountsIdentity') = 1
        AND NOT pg_has_role(current_user, 'eduflow_migrator', 'MEMBER')
        AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
        AND NOT EXISTS (SELECT FROM pg_namespace WHERE has_schema_privilege(oid, 'CREATE'))

@@ -24,6 +24,14 @@ Docker Compose сохраняет Vue 3/Vite/Pinia, ASP.NET Core, PostgreSQL и 
 - Запись принимает Idempotency-Key и для существующего ресурса If-Match с версией. В транзакции резервировать ключ по субъекту и операции, сравнивать хеш тела и цели. Повтор возвращает ссылку на прежний результат после авторизации, другой payload — 409. Гонки версий — 412. Время ISO 8601 UTC плюс зона IANA, деньги строкой целых минимальных единиц с кодом валюты пространства (в бете RUB, копейки). OpenAPI и ProblemDetails с code, traceId, fieldErrors без внутреннего SQL. 400 формат, 401 вход, 403 недостаточно прав, 404 скрытый объект, 409 конфликт, 422 правило, 429 лимит.
 - Переводить оба клиента по вертикальным сценариям в закрытом стенде. Запретить старые маршруты и ключи перед открытием общей БД. Старый API не должен читать SaaS-данные.
 
+### HTTP API Accounts в A4
+
+- GET `/api/v1/auth/csrf` выдаёт request token и устанавливает cookie для antiforgery и привязки браузера. Для каждого POST передавать cookie, `Origin` и `X-CSRF-Token`.
+- POST `/api/v1/auth/register` и `/api/v1/auth/forgot-password` принимают `email`. Почтовые ссылки ведут на безопасные GET `/api/v1/auth/confirm-email` или `/api/v1/auth/reset-password`. GET возвращает метаданные API. Клиент передаёт `token` из фрагмента ссылки и `password` в POST по тому же пути из браузера, запросившего письмо. Успешное подтверждение или reset возвращает 204. Вход выполняется отдельным запросом.
+- POST `/api/v1/auth/login` принимает `email` и `password`. POST `/api/v1/auth/logout` завершает текущую сессию. GET `/api/v1/sessions` показывает активные устройства, POST `/api/v1/sessions/{id}/revoke` идемпотентно отзывает собственную сессию.
+- POST `/api/v1/workspaces/become-teacher` принимает `name`, создаёт Tenant с Owner и возвращает `tenantId`. Повтор возвращает UUID того же пространства. GET `/api/v1/me` показывает активные членства. Выбор активного членства и TenantContext относятся к A6.
+- HTTPS origin задаётся в `Accounts__PublicOrigin`. Для SMTP с STARTTLS используются `Accounts__Smtp__Host`, `Accounts__Smtp__From`, опциональные `Accounts__Smtp__Port` (587 по умолчанию), `Accounts__Smtp__User` и `Accounts__Smtp__Password`. Транспорт подменяется через `IAccountMail`. Очередь запросов ограничена и хранится в памяти процесса. После перезапуска или сбоя SMTP письмо запрашивается заново. Браузерные формы запланированы в A7. A4 проверяется в закрытом Development-стенде с синтетическим профилем.
+
 ## Один Telegram-бот
 
 1. Один polling consumer. До подтверждения offset передать update в POST /internal/bot/updates. Backend атомарно фиксирует Inbox, команду и ответы Outbox. Дубликат возвращает прежний ack. При сбое сохранить offset до последнего непрерывно обработанного события. Ошибочные события фиксировать как окончательно отклонённые.
