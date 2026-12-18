@@ -33,12 +33,17 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("text");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<DateTime>("ExpiresAt")
-                        .HasColumnType("timestamp without time zone");
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TutorId")
@@ -47,11 +52,22 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Used")
                         .HasColumnType("boolean");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.HasKey("Id");
 
-                    b.HasIndex("Code");
+                    b.HasAlternateKey("TenantId", "Id");
 
-                    b.HasIndex("StudentId");
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "StudentId");
+
+                    b.HasIndex("TenantId", "TutorId");
 
                     b.ToTable("InviteLinks");
                 });
@@ -69,7 +85,9 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("text");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
@@ -104,16 +122,32 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("TemplateId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TutorId")
                         .HasColumnType("uuid");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.HasKey("Id");
 
-                    b.HasIndex("StudentId");
+                    b.HasAlternateKey("TenantId", "Id");
 
-                    b.HasIndex("TutorId", "Date");
+                    b.HasIndex("TenantId", "TemplateId");
 
-                    b.ToTable("Lessons");
+                    b.HasIndex("TenantId", "StudentId", "Status");
+
+                    b.HasIndex("TenantId", "TutorId", "Date");
+
+                    b.ToTable("Lessons", t =>
+                        {
+                            t.HasCheckConstraint("CK_Lesson_Values", "\"DurationMinutes\" > 0 AND \"Status\" BETWEEN 0 AND 4 AND \"Recurrence\" IN (0,1)");
+                        });
                 });
 
             modelBuilder.Entity("EduFlow.Domain.Entities.ScheduleTemplate", b =>
@@ -122,8 +156,13 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<int>("DayOfWeek")
                         .HasColumnType("integer");
@@ -137,14 +176,26 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.Property<TimeOnly>("StartTime")
                         .HasColumnType("time without time zone");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TutorId")
                         .HasColumnType("uuid");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.HasKey("Id");
 
-                    b.HasIndex("TutorId");
+                    b.HasIndex("TenantId", "TutorId", "DayOfWeek");
 
-                    b.ToTable("ScheduleTemplates");
+                    b.ToTable("ScheduleTemplates", t =>
+                        {
+                            t.HasCheckConstraint("CK_Template_Time", "\"DayOfWeek\" BETWEEN 0 AND 6 AND \"DurationMinutes\" > 0");
+                        });
                 });
 
             modelBuilder.Entity("EduFlow.Domain.Entities.Student", b =>
@@ -152,6 +203,9 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int?>("CancelCutoffHours")
                         .HasColumnType("integer");
@@ -164,10 +218,9 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("text");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<decimal>("LessonPrice")
                         .HasPrecision(10, 2)
@@ -180,35 +233,175 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.Property<long?>("TelegramChatId")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("TutorId")
                         .HasColumnType("uuid");
 
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.HasKey("Id");
 
-                    b.HasIndex("TelegramChatId");
+                    b.HasIndex("TenantId", "TelegramChatId");
 
-                    b.HasIndex("TutorId");
+                    b.HasIndex("TenantId", "TutorId");
 
-                    b.ToTable("Students");
+                    b.HasIndex("TenantId", "ArchivedAt", "Name");
+
+                    b.ToTable("Students", t =>
+                        {
+                            t.HasCheckConstraint("CK_Student_Terms", "\"LessonPrice\" >= 0 AND \"CancelCutoffHours\" >= 0");
+                        });
                 });
 
-            modelBuilder.Entity("EduFlow.Domain.Entities.Tutor", b =>
+            modelBuilder.Entity("EduFlow.Domain.Entities.Tenant", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
-                    b.Property<string>("BotApiToken")
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("RUB");
+
+                    b.Property<int>("CutoffHours")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(24);
+
+                    b.Property<int>("LateFeeMode")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
+
+                    b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone");
-
-                    b.Property<int>("DefaultCancelCutoffHours")
+                    b.Property<int>("NoShowPct")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")
-                        .HasDefaultValue(24);
+                        .HasDefaultValue(0);
+
+                    b.Property<TimeSpan>("RequestTTL")
+                        .HasColumnType("interval")
+                        .HasDefaultValue(new TimeSpan(0, 2, 0, 0, 0));
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
+                    b.Property<string>("Zone")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("Etc/UTC");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("State");
+
+                    b.ToTable("Tenants", t =>
+                        {
+                            t.HasCheckConstraint("CK_Tenant_Currency", "\"CurrencyCode\" = 'RUB'");
+
+                            t.HasCheckConstraint("CK_Tenant_Cutoff", "\"CutoffHours\" >= 0");
+
+                            t.HasCheckConstraint("CK_Tenant_Fee", "\"LateFeeMode\" IN (0,100)");
+
+                            t.HasCheckConstraint("CK_Tenant_Name", "btrim(\"Name\") <> ''");
+
+                            t.HasCheckConstraint("CK_Tenant_NoShow", "\"NoShowPct\" BETWEEN 0 AND 100");
+
+                            t.HasCheckConstraint("CK_Tenant_State", "\"State\" IN ('Draft','Active','Closed')");
+
+                            t.HasCheckConstraint("CK_Tenant_TTL", "\"RequestTTL\" BETWEEN interval '15 minutes' AND interval '24 hours'");
+                        });
+                });
+
+            modelBuilder.Entity("EduFlow.Domain.Entities.TenantMember", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("TenantId", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "Id", "UserId")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "TenantId" }, "UX_ActiveMember")
+                        .IsUnique()
+                        .HasFilter("\"State\" = 'Active'");
+
+                    b.HasIndex(new[] { "TenantId" }, "UX_ActiveOwner")
+                        .IsUnique()
+                        .HasFilter("\"State\" = 'Active' AND \"Role\" = 'Owner'");
+
+                    b.ToTable("TenantMembers", t =>
+                        {
+                            t.HasCheckConstraint("CK_Member_Role", "\"Role\" IN ('Owner','Teacher')");
+
+                            t.HasCheckConstraint("CK_Member_State", "\"State\" IN ('Active','Revoked')");
+                        });
+                });
+
+            modelBuilder.Entity("EduFlow.Domain.Entities.Tutor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -217,17 +410,62 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.Property<long?>("TelegramChatId")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
                     b.HasKey("Id");
 
                     b.ToTable("Tutors");
                 });
 
+            modelBuilder.Entity("EduFlow.Domain.Entities.User", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(1L);
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Users");
+                });
+
             modelBuilder.Entity("EduFlow.Domain.Entities.InviteLink", b =>
                 {
+                    b.HasOne("EduFlow.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("EduFlow.Domain.Entities.Student", "Student")
                         .WithMany()
-                        .HasForeignKey("StudentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasForeignKey("TenantId", "StudentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Domain.Entities.Tutor", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TutorId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Student");
@@ -235,16 +473,30 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("EduFlow.Domain.Entities.Lesson", b =>
                 {
+                    b.HasOne("EduFlow.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("EduFlow.Domain.Entities.Student", "Student")
                         .WithMany()
-                        .HasForeignKey("StudentId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasForeignKey("TenantId", "StudentId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("EduFlow.Domain.Entities.ScheduleTemplate", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "TemplateId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("EduFlow.Domain.Entities.Tutor", "Tutor")
                         .WithMany()
-                        .HasForeignKey("TutorId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasForeignKey("TenantId", "TutorId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Student");
@@ -254,10 +506,17 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("EduFlow.Domain.Entities.ScheduleTemplate", b =>
                 {
+                    b.HasOne("EduFlow.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("EduFlow.Domain.Entities.Tutor", "Tutor")
                         .WithMany()
-                        .HasForeignKey("TutorId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasForeignKey("TenantId", "TutorId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Tutor");
@@ -265,13 +524,57 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("EduFlow.Domain.Entities.Student", b =>
                 {
+                    b.HasOne("EduFlow.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("EduFlow.Domain.Entities.Tutor", "Tutor")
                         .WithMany()
-                        .HasForeignKey("TutorId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasForeignKey("TenantId", "TutorId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("Tutor");
+                });
+
+            modelBuilder.Entity("EduFlow.Domain.Entities.TenantMember", b =>
+                {
+                    b.HasOne("EduFlow.Domain.Entities.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Tenant");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("EduFlow.Domain.Entities.Tutor", b =>
+                {
+                    b.HasOne("EduFlow.Domain.Entities.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFlow.Domain.Entities.TenantMember", "Member")
+                        .WithOne()
+                        .HasForeignKey("EduFlow.Domain.Entities.Tutor", "TenantId", "Id")
+                        .HasPrincipalKey("EduFlow.Domain.Entities.TenantMember", "TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Member");
                 });
 #pragma warning restore 612, 618
         }

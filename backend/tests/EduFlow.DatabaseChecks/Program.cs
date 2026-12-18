@@ -1,3 +1,7 @@
+using EduFlow.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 
 var socket = args[0];
@@ -7,7 +11,7 @@ if (!Path.IsPathRooted(socket) || !File.Exists(Path.Combine(socket, "db", "postm
 async Task<NpgsqlConnection> Connect(string database, string user = "ef")
 {
     var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder
-        { Host = socket, Database = database, Username = user }.ConnectionString);
+        { Pooling = false, Host = socket, Database = database, Username = user }.ConnectionString);
     await connection.OpenAsync();
     return connection;
 }
@@ -24,6 +28,21 @@ if (args[1] == "prepare")
     await Sql("CREATE DATABASE eduflow_a2");
     await using var fresh = await Connect("eduflow_a2");
     await Sql(File.ReadAllText("scripts/db/bootstrap.sql"), fresh);
+    await fresh.CloseAsync();
+    foreach (var database in new[] { "upgrade", "unmapped" })
+    {
+        await Sql($"CREATE DATABASE {database} TEMPLATE eduflow_a2");
+        await using var connection = await Connect(database, "eduflow_migrator");
+        var options = new DbContextOptionsBuilder<AppDbContext>();
+        DatabaseOptions.Configure(options, connection.ConnectionString);
+        await using var db = new AppDbContext(options.Options);
+        await db.GetService<IMigrator>().MigrateAsync("InitialCreate");
+        if (database == "unmapped")
+            await Sql("""
+                INSERT INTO "Tutors" ("Id","Name","BotApiToken","CreatedAt")
+                VALUES (gen_random_uuid(), 'unmapped', '', now())
+                """, connection);
+    }
     await Sql("CREATE DATABASE legacy");
     await using var legacy = await Connect("legacy");
     await Sql("GRANT CREATE ON SCHEMA public TO eduflow_migrator", legacy);
@@ -42,6 +61,8 @@ if (await Sql("""
 await using var runtime = await Connect("eduflow_a2", "eduflow_runtime");
 if (await Sql("""
     SELECT (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_InitialCreate') = 1
+       AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_MultiTenantFoundation') = 1
+       AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_ArchiveGuards') = 1
        AND NOT pg_has_role(current_user, 'eduflow_migrator', 'MEMBER')
        AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
        AND NOT EXISTS (SELECT FROM pg_namespace WHERE has_schema_privilege(oid, 'CREATE'))
@@ -63,6 +84,16 @@ foreach (var statement in new[] {
     catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.InsufficientPrivilege) { }
 }
 
+await using var unmapped = await Connect("unmapped", "eduflow_runtime");
+if (await Sql("""
+    SELECT (SELECT count(*) FROM ef."__EFMigrationsHistory") = 1
+       AND (SELECT "Name" FROM "Tutors") = 'unmapped'
+       AND to_regclass('public."Tenants"') IS NULL
+    """, unmapped) is not true)
+    throw new Exception("Unmapped A2 database changed");
+
+await using var upgrade = await Connect("upgrade", "eduflow_runtime");
+await FoundationChecks.Run(upgrade);
 await using var owner = await Connect("eduflow_a2");
 await RejectDdl(owner);
 Console.WriteLine("Migration history, legacy data and runtime privileges verified.");

@@ -3,9 +3,10 @@ using EduFlow.Domain.Enums;
 namespace EduFlow.Domain.Entities;
 
 /// <summary>Конкретное занятие в календарной сетке расписания.</summary>
-public class Lesson
+public class Lesson : ITenantRecord
 {
     public Guid Id { get; set; }
+    public Guid TenantId { get; set; }
     public Guid TutorId { get; set; }
     public Tutor? Tutor { get; set; }
     public Guid StudentId { get; set; }

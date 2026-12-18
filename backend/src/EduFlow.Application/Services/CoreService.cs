@@ -26,22 +26,31 @@ public class CoreService : ICoreService
     /// <summary>Локальное время занятия как DateTime (в MVP работаем в таймзоне сервера).</summary>
     private static DateTime ToLocal(DateOnly d, TimeOnly t) => d.ToDateTime(t);
 
-    public async Task<Tutor> GetOrCreateTutorAsync()
+    // Temporary server-selected synthetic profile. No client-selected tenant.
+    private IQueryable<Tutor> Profile => Set<Tutor>().Where(t =>
+        t.Id == _config.SyntheticTutorId && t.Member.Role == MemberRole.Owner &&
+        t.Member.State == MemberState.Active && t.Member.Tenant.State == TenantState.Active);
+
+    public Task<Tutor> GetTutorAsync() =>
+        Profile.Include(t => t.Member).ThenInclude(m => m.Tenant).SingleAsync();
+
+    public async Task SetCutoffAsync(int hours)
     {
-        var tutor = await Set<Tutor>().FirstOrDefaultAsync();
-        if (tutor is null)
-        {
-            tutor = new Tutor
-            {
-                Id = Guid.NewGuid(),
-                Name = _config.TutorName,
-                BotApiToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)).ToLowerInvariant(),
-            };
-            Set<Tutor>().Add(tutor);
-            await _db.SaveChangesAsync();
-        }
-        return tutor;
+        var tutor = await GetTutorAsync();
+        tutor.Member.Tenant.CutoffHours = hours;
+        await _db.SaveChangesAsync();
     }
+
+    private IQueryable<Student> Students => Set<Student>().Where(s =>
+        s.ArchivedAt == null && Profile.Any(t => t.TenantId == s.TenantId && t.Id == s.TutorId));
+
+    private IQueryable<ScheduleTemplate> Slots => Set<ScheduleTemplate>().Where(s =>
+        s.ArchivedAt == null && Profile.Any(t => t.TenantId == s.TenantId && t.Id == s.TutorId));
+
+    private IQueryable<Lesson> Lessons => Set<Lesson>().Where(l =>
+        Profile.Any(t => t.TenantId == l.TenantId && t.Id == l.TutorId));
+
+    private IQueryable<Lesson> ActiveLessons => Lessons.Where(l => l.Student!.ArchivedAt == null);
 
     // ---------- Students ----------
 
@@ -52,18 +61,18 @@ public class CoreService : ICoreService
 
     public async Task<List<StudentDto>> ListStudentsAsync()
     {
-        var tutor = await GetOrCreateTutorAsync();
-        var list = await Set<Student>().Where(s => s.TutorId == tutor.Id)
+        var list = await Students
             .OrderByDescending(s => s.CreatedAt).ToListAsync();
         return list.Select(Map).ToList();
     }
 
     public async Task<StudentDto> CreateStudentAsync(CreateStudentDto dto)
     {
-        var tutor = await GetOrCreateTutorAsync();
+        var tutor = await GetTutorAsync();
         var s = new Student
         {
             Id = Guid.NewGuid(),
+            TenantId = tutor.TenantId,
             TutorId = tutor.Id,
             Name = dto.Name.Trim(),
             Contact = dto.Contact.Trim(),
@@ -76,13 +85,13 @@ public class CoreService : ICoreService
 
     public async Task<StudentDto?> UpdateStudentAsync(Guid id, UpdateStudentDto dto)
     {
-        var s = await Set<Student>().FindAsync(id);
+        var s = await Students.SingleOrDefaultAsync(x => x.Id == id);
         if (s is null) return null;
         if (dto.Name is not null) s.Name = dto.Name.Trim();
         if (dto.Contact is not null) s.Contact = dto.Contact.Trim();
         if (dto.LessonPrice is not null) s.LessonPrice = dto.LessonPrice.Value;
         if (dto.CancellationRuleEnabled is not null) s.CancellationRuleEnabled = dto.CancellationRuleEnabled.Value;
-        if (dto.IsActive is not null) s.IsActive = dto.IsActive.Value;
+        if (dto.IsActive == false) s.ArchivedAt = DateTime.UtcNow;
         // CancelCutoffHours принимаем как есть (null = сброс на настройку преподавателя)
         s.CancelCutoffHours = dto.CancelCutoffHours;
         await _db.SaveChangesAsync();
@@ -91,13 +100,10 @@ public class CoreService : ICoreService
 
     public async Task<bool> DeleteStudentAsync(Guid id)
     {
-        var s = await Set<Student>().FindAsync(id);
+        var s = await Students.SingleOrDefaultAsync(x => x.Id == id);
         if (s is null) return false;
-        var lessons = await Set<Lesson>()
-            .Where(l => l.StudentId == id && l.Date >= DateOnly.FromDateTime(DateTime.UtcNow.Date))
-            .ToListAsync();
-        Set<Lesson>().RemoveRange(lessons);
-        Set<Student>().Remove(s);
+        // PostgreSQL resolves future lessons atomically with both archive entry points.
+        s.ArchivedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
         return true;
     }
@@ -109,18 +115,18 @@ public class CoreService : ICoreService
 
     public async Task<List<TemplateSlotDto>> ListSlotsAsync()
     {
-        var tutor = await GetOrCreateTutorAsync();
-        var list = await Set<ScheduleTemplate>().Where(t => t.TutorId == tutor.Id)
+        var list = await Slots
             .OrderBy(t => t.DayOfWeek).ThenBy(t => t.StartTime).ToListAsync();
         return list.Select(Map).ToList();
     }
 
     public async Task<TemplateSlotDto> AddSlotAsync(CreateTemplateSlotDto dto)
     {
-        var tutor = await GetOrCreateTutorAsync();
+        var tutor = await GetTutorAsync();
         var t = new ScheduleTemplate
         {
             Id = Guid.NewGuid(),
+            TenantId = tutor.TenantId,
             TutorId = tutor.Id,
             DayOfWeek = dto.DayOfWeek,
             StartTime = TimeOnly.Parse(dto.StartTime),
@@ -134,9 +140,9 @@ public class CoreService : ICoreService
 
     public async Task<bool> RemoveSlotAsync(Guid id)
     {
-        var t = await Set<ScheduleTemplate>().FindAsync(id);
+        var t = await Slots.SingleOrDefaultAsync(x => x.Id == id);
         if (t is null) return false;
-        Set<ScheduleTemplate>().Remove(t);
+        t.ArchivedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync();
         return true;
     }
@@ -150,8 +156,8 @@ public class CoreService : ICoreService
 
     public async Task<List<LessonDto>> ListLessonsAsync(DateOnly from, DateOnly to)
     {
-        var tutor = await GetOrCreateTutorAsync();
-        var list = await Set<Lesson>()
+        var tutor = await GetTutorAsync();
+        var list = await Lessons
             .Include(l => l.Student)
             .Where(l => l.TutorId == tutor.Id && l.Date >= from && l.Date <= to)
             .OrderBy(l => l.Date).ThenBy(l => l.StartTime)
@@ -162,7 +168,7 @@ public class CoreService : ICoreService
     private async Task<bool> HasConflictAsync(Guid tutorId, DateTime start, int duration, Guid? excludeId)
     {
         var end = start.AddMinutes(duration);
-        var lessons = await Set<Lesson>()
+        var lessons = await ActiveLessons
             .Where(l => l.TutorId == tutorId
                         && l.Status != LessonStatus.Cancelled
                         && l.Status != LessonStatus.Completed
@@ -178,8 +184,8 @@ public class CoreService : ICoreService
 
     public async Task<(bool ok, string error, LessonDto? lesson)> CreateLessonAsync(CreateLessonDto dto)
     {
-        var tutor = await GetOrCreateTutorAsync();
-        var student = await Set<Student>().FindAsync(dto.StudentId);
+        var tutor = await GetTutorAsync();
+        var student = await Students.SingleOrDefaultAsync(x => x.Id == dto.StudentId);
         if (student is null) return (false, "Ученик не найден", null);
 
         var startTime = TimeOnly.Parse(dto.StartTime);
@@ -198,6 +204,7 @@ public class CoreService : ICoreService
             created.Add(new Lesson
             {
                 Id = Guid.NewGuid(),
+                TenantId = tutor.TenantId,
                 TutorId = tutor.Id,
                 StudentId = student.Id,
                 Date = d,
@@ -218,8 +225,8 @@ public class CoreService : ICoreService
 
     public async Task<(bool ok, string error, LessonDto? lesson)> RescheduleLessonAsync(Guid id, RescheduleLessonDto dto)
     {
-        var tutor = await GetOrCreateTutorAsync();
-        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == id);
+        var tutor = await GetTutorAsync();
+        var l = await ActiveLessons.Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == id);
         if (l is null) return (false, "Занятие не найдено", null);
         if (await HasConflictAsync(tutor.Id, ToLocal(dto.Date, TimeOnly.Parse(dto.StartTime)), l.DurationMinutes, l.Id))
             return (false, "Новое время занято другим уроком", null);
@@ -233,7 +240,7 @@ public class CoreService : ICoreService
 
     public async Task<LessonDto?> SetLessonStatusAsync(Guid id, LessonStatus status)
     {
-        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == id);
+        var l = await ActiveLessons.Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == id);
         if (l is null) return null;
         l.Status = status;
         await _db.SaveChangesAsync();
@@ -242,7 +249,7 @@ public class CoreService : ICoreService
 
     public async Task<LessonDto?> CancelLessonAsync(Guid id, string reason, string by)
     {
-        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == id);
+        var l = await ActiveLessons.Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == id);
         if (l is null) return null;
         l.Status = LessonStatus.Cancelled;
         l.CancelReason = reason;
@@ -255,12 +262,13 @@ public class CoreService : ICoreService
 
     public async Task<InviteLinkDto?> CreateInviteAsync(Guid studentId)
     {
-        var student = await Set<Student>().FindAsync(studentId);
+        var student = await Students.SingleOrDefaultAsync(x => x.Id == studentId);
         if (student is null) return null;
         var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
         var link = new InviteLink
         {
             Id = Guid.NewGuid(),
+            TenantId = student.TenantId,
             TutorId = student.TutorId,
             StudentId = studentId,
             Code = code,
@@ -277,6 +285,8 @@ public class CoreService : ICoreService
     public async Task<(bool ok, string error, BotResolvedInviteDto? data)> ResolveInviteAsync(long chatId, string code)
     {
         var invite = await Set<InviteLink>()
+            .Where(i => i.Student!.ArchivedAt == null &&
+                Profile.Any(t => t.TenantId == i.TenantId && t.Id == i.TutorId))
             .Include(i => i.Student).ThenInclude(s => s!.Tutor)
             .FirstOrDefaultAsync(i => i.Code == code && !i.Used && i.ExpiresAt > DateTime.UtcNow);
         if (invite?.Student is null) return (false, "Инвайт-ссылка недействительна или просрочена", null);
@@ -293,7 +303,7 @@ public class CoreService : ICoreService
     {
         var now = DateTime.UtcNow;
         var floorDate = DateOnly.FromDateTime(now.AddDays(-1));
-        var list = (await Set<Lesson>()
+        var list = (await ActiveLessons
             .Include(l => l.Student)
             .Where(l => l.Student!.TelegramChatId == chatId
                         && l.Status == LessonStatus.Confirmed
@@ -314,7 +324,7 @@ public class CoreService : ICoreService
     {
         var soon24 = now.AddHours(24);
         var soon1 = now.AddHours(1);
-        var lessons = await Set<Lesson>()
+        var lessons = await ActiveLessons
             .Include(l => l.Student)
             .Where(l => l.Status == LessonStatus.Confirmed && l.Student!.TelegramChatId != null)
             .ToListAsync();
@@ -336,7 +346,7 @@ public class CoreService : ICoreService
 
     public async Task MarkReminderSentAsync(Guid lessonId, int hoursBefore)
     {
-        var l = await Set<Lesson>().FindAsync(lessonId);
+        var l = await ActiveLessons.SingleOrDefaultAsync(x => x.Id == lessonId);
         if (l is null) return;
         if (hoursBefore == 24) l.Reminder24Sent = true;
         if (hoursBefore == 1) { l.Reminder1Sent = true; l.Reminder24Sent = true; }
@@ -345,15 +355,15 @@ public class CoreService : ICoreService
 
     public async Task<(bool ok, string error, LessonDto? lesson)> StudentCancelAsync(Guid lessonId, long chatId, string? reason)
     {
-        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
+        var l = await ActiveLessons.Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
         if (l?.Student is null) return (false, "Занятие не найдено", null);
         if (l.Student.TelegramChatId != chatId) return (false, "Это занятие принадлежит другому ученику", null);
         if (l.Status != LessonStatus.Confirmed && l.Status != LessonStatus.Pending)
             return (false, "Занятие уже отменено или проведено", null);
 
-        var tutor = await GetOrCreateTutorAsync();
+        var tutor = await GetTutorAsync();
         var start = ToLocal(l.Date, l.StartTime);
-        var cutoffHours = l.Student.CancelCutoffHours ?? tutor.DefaultCancelCutoffHours;
+        var cutoffHours = l.Student.CancelCutoffHours ?? tutor.Member.Tenant.CutoffHours;
         if (l.Student.CancellationRuleEnabled && start < DateTime.UtcNow.AddHours(cutoffHours))
             return (false, $"Отмена возможна минимум за {cutoffHours} ч до занятия. Напишите репетитору напрямую.", null);
 
@@ -366,9 +376,9 @@ public class CoreService : ICoreService
 
     public async Task<(bool ok, string error, Guid? id)> RequestSlotAsync(Guid templateId, long chatId, string? note)
     {
-        var student = await Set<Student>().FirstOrDefaultAsync(s => s.TelegramChatId == chatId);
+        var student = await Students.FirstOrDefaultAsync(s => s.TelegramChatId == chatId);
         if (student is null) return (false, "Сначала привяжитесь к карточке ученика по инвайт-ссылке", null);
-        var slot = await Set<ScheduleTemplate>().FindAsync(templateId);
+        var slot = await Slots.SingleOrDefaultAsync(x => x.Id == templateId);
         if (slot is null) return (false, "Слот не найден", null);
 
         // Ближайшая дата этого дня недели, не в прошлом
@@ -385,6 +395,7 @@ public class CoreService : ICoreService
         var lesson = new Lesson
         {
             Id = Guid.NewGuid(),
+            TenantId = slot.TenantId,
             TutorId = slot.TutorId,
             StudentId = student.Id,
             TemplateId = slot.Id,
@@ -402,8 +413,8 @@ public class CoreService : ICoreService
 
     public async Task<List<PendingRequestItem>> PendingRequestsAsync()
     {
-        var tutor = await GetOrCreateTutorAsync();
-        var list = await Set<Lesson>()
+        var tutor = await GetTutorAsync();
+        var list = await ActiveLessons
             .Include(l => l.Student)
             .Where(l => l.TutorId == tutor.Id && l.Status == LessonStatus.Pending)
             .OrderBy(l => l.Date).ToListAsync();
@@ -414,7 +425,7 @@ public class CoreService : ICoreService
 
     public async Task<(bool ok, string error, LessonDto? lesson)> TutorDecideAsync(Guid lessonId, bool approve)
     {
-        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
+        var l = await ActiveLessons.Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
         if (l is null) return (false, "Заявка не найдена", null);
         if (l.Status != LessonStatus.Pending) return (false, "Заявка уже обработана", null);
 
@@ -438,10 +449,10 @@ public class CoreService : ICoreService
 
     public async Task<BotDigestDto?> BuildDigestAsync()
     {
-        var tutor = await GetOrCreateTutorAsync();
+        var tutor = await GetTutorAsync();
         if (tutor.TelegramChatId is null) return null;
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var list = await Set<Lesson>()
+        var list = await ActiveLessons
             .Include(l => l.Student)
             .Where(l => l.TutorId == tutor.Id && l.Date == today
                         && (l.Status == LessonStatus.Confirmed || l.Status == LessonStatus.Pending))
@@ -454,7 +465,7 @@ public class CoreService : ICoreService
 
     public async Task<(bool ok, string error, LessonDto? lesson)> ConfirmLessonAsync(Guid lessonId, bool completed)
     {
-        var l = await Set<Lesson>().Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
+        var l = await ActiveLessons.Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
         if (l is null) return (false, "Занятие не найдено", null);
         if (completed)
         {
@@ -472,7 +483,7 @@ public class CoreService : ICoreService
 
     public async Task LinkTutorChatAsync(long chatId)
     {
-        var tutor = await GetOrCreateTutorAsync();
+        var tutor = await GetTutorAsync();
         tutor.TelegramChatId = chatId;
         await _db.SaveChangesAsync();
     }

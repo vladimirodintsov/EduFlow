@@ -20,6 +20,12 @@ if migrate legacy >"$run/legacy.log" 2>&1; then
 fi
 grep -F 'Refusing InitialCreate' "$run/legacy.log"
 migrate eduflow_a2
+migrate upgrade
+if migrate unmapped >"$run/unmapped.log" 2>&1; then
+  echo "Unexpected unmapped migration success" >&2
+  exit 1
+fi
+grep -F "A3 requires verified ownership mapping" "$run/unmapped.log"
 dotnet "$checks" "$run" verify
 # The test cluster rejects any DDL from this point on.
 migrate eduflow_a2

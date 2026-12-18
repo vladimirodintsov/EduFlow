@@ -206,13 +206,24 @@ c, b = req("GET", f"/api/lessons?from={monday.isoformat()}&to={(monday + timedel
 weekly = [l for l in b if l["studentName"] == "Иван Петров" and l["startTime"] == "17:00"]
 check("генерация расписания: >=4 недельных урока", len(weekly) >= 4, f"count={len(weekly)}")
 
-print("== 13. Уборка ==")
+before = {l["id"]: l["status"] for l in b if l["studentId"] == sid}
+print("== 13. Архивирование ==")
 c, b = req("DELETE", f"/api/students/{sid}", ADMIN)
-expect("удаление ученика (каскад уроков)", c, b, 200)
+expect("архивирование ученика", c, b, 200)
 c, b = req("DELETE", f"/api/slots/{tid}", ADMIN)
-expect("удаление слота", c, b, 200)
+expect("архивирование слота", c, b, 200)
 c, b = req("GET", f"/api/lessons?from={monday.isoformat()}&to={(monday + timedelta(days=40)).isoformat()}", ADMIN)
-check("уроки удалённого ученика исчезли", all(l["studentName"] != "Иван Петров" for l in b))
+# A3 сохраняет историю, из активного расписания уходят только открытые записи.
+after = {l["id"]: l["status"] for l in b if l["studentId"] == sid}
+check("история сохранена, будущие занятия отменены",
+      c == 200 and lid in before and wid in before and
+      after == {key: status if status in (3, 4) else 4 for key, status in before.items()}, str(after))
+c, b = req("GET", "/api/students", ADMIN)
+check("архивный ученик скрыт", c == 200 and all(s["id"] != sid for s in b))
+c, b = req("GET", "/api/slots", ADMIN)
+check("архивный шаблон скрыт", c == 200 and all(s["id"] != tid for s in b))
+c, b = req("GET", f"/api/bot/my-lessons?chatId={CHAT_ID}", BOT)
+check("бот не показывает занятия архивного ученика", c == 200 and b == [])
 
 print(f"\nRESULT: PASS={passed} FAIL={failed}")
 sys.exit(0 if failed == 0 else 1)

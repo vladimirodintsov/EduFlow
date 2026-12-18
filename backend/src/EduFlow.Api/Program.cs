@@ -17,11 +17,15 @@ builder.Services.AddDbContext<AppDbContext>(o => DatabaseOptions.Configure(o, co
 // MVP: CoreService работает с абстрактным DbContext, чтобы Application не зависел от Infrastructure
 builder.Services.AddScoped<DbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
+var profileId = builder.Environment.IsDevelopment()
+    ? builder.Configuration.GetValue<Guid?>("App:SyntheticTutorId")
+    : null;
 var appSettings = new AppSettings(
     TutorName: builder.Configuration["App:TutorName"] ?? "Репетитор",
     BotUsername: builder.Configuration["App:BotUsername"] ?? "eduflow_bot",
     AdminToken: builder.Configuration["App:AdminToken"] ?? Environment.GetEnvironmentVariable("ADMIN_TOKEN") ?? "change-me-admin",
-    BotToken: builder.Configuration["App:BotToken"] ?? Environment.GetEnvironmentVariable("BOT_API_TOKEN") ?? "change-me-bot");
+    BotToken: builder.Configuration["App:BotToken"] ?? Environment.GetEnvironmentVariable("BOT_API_TOKEN") ?? "change-me-bot",
+    SyntheticTutorId: profileId);
 builder.Services.AddSingleton(appSettings);
 builder.Services.AddScoped<ICoreService, CoreService>();
 
@@ -41,6 +45,12 @@ using (var scope = app.Services.CreateScope())
     var expected = db.Database.GetMigrations().ToArray();
     if (expected.Length == 0 || !expected.SequenceEqual(await db.Database.GetAppliedMigrationsAsync()))
         throw new InvalidOperationException("Missing or incompatible database schema. Check the release and run EduFlow.Migrator.");
+
+    if (profileId is null || profileId == Guid.Empty)
+        throw new InvalidOperationException("Legacy API requires Development and App__SyntheticTutorId until A6.");
+    if (!await db.Tutors.AnyAsync(t => t.Id == profileId))
+        await SyntheticProfile.CreateAsync(db, profileId.Value, appSettings.TutorName);
+    await scope.ServiceProvider.GetRequiredService<ICoreService>().GetTutorAsync();
 }
 
 if (app.Environment.IsDevelopment())
