@@ -70,10 +70,20 @@ public sealed class AccountSessions(AppDbContext db, TimeProvider clock)
         if (user is null || session is null)
             return null;
 
-        var existing = await db.Tenants.Where(t => t.ProvisionedForUserId == userId)
-            .Select(t => (Guid?)t.Id).SingleOrDefaultAsync(ct);
+        var existing = await db.Tenants
+            .Where(t => t.ProvisionedForUserId == userId)
+            .Select(t => new
+            {
+                t.Id,
+                t.State,
+                HasActiveOwner = db.TenantMembers.Any(m => m.TenantId == t.Id &&
+                    m.UserId == userId && m.Role == MemberRole.Owner && m.State == MemberState.Active)
+            })
+            .SingleOrDefaultAsync(ct);
         if (existing is not null)
-            return new(existing.Value, null, null);
+            return existing.State == TenantState.Active && existing.HasActiveOwner
+                ? new(existing.Id, null, null)
+                : null;
 
         // A3 requires a Draft, then its active Owner, then the Active transition.
         var tenant = new Tenant { Id = Guid.NewGuid(), Name = name, ProvisionedForUserId = userId };

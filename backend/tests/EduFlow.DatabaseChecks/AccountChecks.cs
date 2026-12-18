@@ -127,6 +127,20 @@ internal static class AccountChecks
                 JOIN "Users" u ON u."Id" = m."UserId" WHERE u."NormalizedEmail" = 'TEACHER@EXAMPLE.TEST'
                 AND t."State" = 'Active' AND m."Role" = 'Owner' AND m."State" = 'Active'
                 """) == 1, "unique workspace and active Owner");
+        var tenantId = workspace1.RootElement.GetProperty("tenantId").GetGuid();
+        await Execute(db, """UPDATE "Tenants" SET "State" = 'Closed' WHERE "Id" = @id::uuid""",
+            ("id", tenantId.ToString()));
+        using (var response = await Post(first, Teacher, new { name = "Workspace A4" }))
+            Status(response, HttpStatusCode.Unauthorized, "closed workspace cannot be re-onboarded");
+        await Execute(db, """
+            UPDATE "TenantMembers" SET "State" = 'Revoked'
+            WHERE "TenantId" = @tenant::uuid AND "UserId" =
+                (SELECT "Id" FROM "Users" WHERE "NormalizedEmail" = 'TEACHER@EXAMPLE.TEST')
+              AND "Role" = 'Owner'
+            """, ("tenant", tenantId.ToString()));
+        using (var response = await Post(first, Teacher, new { name = "Workspace A4" }))
+            Status(response, HttpStatusCode.Unauthorized, "revoked Owner cannot be re-onboarded");
+
         using (var response = await first.GetAsync(Sessions))
         using (var devices = await Json(response))
         {
