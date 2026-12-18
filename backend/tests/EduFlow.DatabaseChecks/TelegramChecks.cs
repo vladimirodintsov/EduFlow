@@ -277,6 +277,14 @@ internal static class TelegramChecks
             Check(landing.Headers.GetValues("Referrer-Policy").Single() == "no-referrer" &&
                 landing.Headers.CacheControl?.NoStore == true, "callback response excludes referrers and caching");
         }
+        using (var navigation = new HttpRequestMessage(HttpMethod.Get, $"{Callback}?code={flow.Code}&state={flow.State}"))
+        {
+            navigation.Headers.Accept.ParseAdd("text/html");
+            using var landing = await browser.SendAsync(navigation);
+            Status(landing, HttpStatusCode.Redirect, "browser callback redirects without consuming state");
+            Check(landing.Headers.Location?.OriginalString == $"/auth/callback#code={flow.Code}&state={flow.State}" &&
+                landing.Headers.CacheControl?.NoStore == true, "browser callback keeps secrets in a no-store fragment");
+        }
         await ExpectPost(stranger, Callback, flow, HttpStatusCode.BadRequest, "state bound to browser");
         await ExpectPost(browser, Callback, flow with { Purpose = "recovery" }, HttpStatusCode.BadRequest, "state bound to purpose");
         await ExpectPost(browser, Callback, flow with { State = AccountSecret.Generate() }, HttpStatusCode.BadRequest, "wrong state");

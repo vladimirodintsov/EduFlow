@@ -93,6 +93,15 @@ internal static class AccountChecks
             Check(response.Headers.GetValues("Referrer-Policy").Single() == "no-referrer", "no referral leakage");
         }
 
+        foreach (var (endpoint, destination) in new[] { (Confirm, "/verify"), (Reset, "/reset") })
+        {
+            using var navigation = new HttpRequestMessage(HttpMethod.Get, endpoint);
+            navigation.Headers.Accept.ParseAdd("text/html");
+            using var landing = await first.SendAsync(navigation);
+            Status(landing, HttpStatusCode.Redirect, "browser challenge landing");
+            Check(landing.Headers.Location?.OriginalString == destination, "browser challenge keeps the link fragment");
+        }
+
         using var confirm1 = await Prepare(first, Confirm, new { token = reissued, password = Password });
         using var confirm2 = await Prepare(first, Confirm, new { token = reissued, password = Password });
         var confirmations = await Task.WhenAll(first.SendAsync(confirm1), first.SendAsync(confirm2));

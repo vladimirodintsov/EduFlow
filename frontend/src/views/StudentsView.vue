@@ -46,7 +46,6 @@
             </template>
           </td>
           <td style="text-align: right; white-space: nowrap">
-            <button class="btn btn-sm" @click="invite(s)">Сгенерировать инвайт</button>
             <button class="btn btn-sm" @click="openEdit(s)">Изменить</button>
             <button class="btn btn-sm btn-danger" @click="remove(s)">Удалить</button>
           </td>
@@ -88,21 +87,7 @@
     </div>
 
     <!-- результат инвайта -->
-    <div v-if="inviteResult" class="modal-backdrop" @click.self="inviteResult = null">
-      <div class="modal">
-        <h2>Инвайт для «{{ inviteResult.studentName }}»</h2>
-        <p class="hint" style="margin-top: 0">
-          Отправьте ученику ссылку — она привяжет его Telegram-чат к карточке.
-        </p>
-        <div class="field">
-          <input :value="inviteResult.botStartLink" type="text" readonly ref="linkInput" @click="selectLink" />
-        </div>
-        <div class="modal-actions">
-          <button class="btn" @click="inviteResult = null">Закрыть</button>
-          <button class="btn btn-primary" @click="copyLink">{{ copied ? 'Скопировано ✓' : 'Копировать' }}</button>
-        </div>
-      </div>
-    </div>
+
   </div>
 </template>
 
@@ -119,9 +104,6 @@ const form = ref(null) // { id?, name, contact, lessonPrice }
 const formError = ref('')
 const saving = ref(false)
 
-const inviteResult = ref(null)
-const copied = ref(false)
-const linkInput = ref(null)
 
 function flash(msg) {
   notice.value = msg
@@ -212,37 +194,6 @@ function toggleRule(s, enabled) {
 function saveCutoff(s) {
   const h = Math.max(1, Math.floor(Number(s.cancelCutoffHours) || 1))
   patchStudent(s, { cancelCutoffHours: h }, `Порог: ${h} ч`)
-}
-
-async function invite(s) {
-  error.value = ''
-  copied.value = false
-  try {
-    const { data } = await api.post(`/students/${s.id}/invite`)
-    inviteResult.value = data
-  } catch (e) {
-    error.value = errMsg(e, 'Не удалось создать инвайт')
-  }
-}
-
-function selectLink() {
-  linkInput.value?.select()
-}
-
-async function copyLink() {
-  const link = inviteResult.value?.botStartLink || ''
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(link)
-    } else {
-      selectLink()
-      document.execCommand('copy')
-    }
-    copied.value = true
-    setTimeout(() => (copied.value = false), 2000)
-  } catch {
-    selectLink()
-  }
 }
 
 onMounted(load)
