@@ -15,7 +15,7 @@ Node 24 и Python 3.12 устанавливаются через setup-node и s
 pip работает без кэша, NuGet и venv находятся внутри нового Git-каталога.
 
 1. [check.sh](../../scripts/codex/check.sh) вызывает [setup.sh](../../scripts/codex/setup.sh).
-   Скрипт сверяет суммы SDK .NET 8.0.428 и PostgreSQL 16.14, устанавливает
+   Скрипт сверяет суммы SDK .NET 10.0.405 и PostgreSQL 16.14, устанавливает
    requirements.txt, выполняет npm ci по отслеживаемому package-lock.json и dotnet restore.
 2. Выполняются сборка решения, unit-тесты, pip check, импорт main и создание
    диспетчера с фиктивным токеном без подключения к Telegram, production-сборка Vue и ESLint.

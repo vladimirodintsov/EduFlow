@@ -49,6 +49,8 @@ jobs:
           npm --version
           echo "::notice::Checkout $GITHUB_SHA"
           bash scripts/codex/check.sh | tee "$RUNNER_TEMP/check.log"
+          grep -E "^\.NET SDK 10\." "$RUNNER_TEMP/check.log"
+          grep -E "^Microsoft[.]AspNetCore[.]App 10\." "$RUNNER_TEMP/check.log"
           # Prevent a green run if test discovery silently loses coverage.
           grep -Eq '^Passed! +.*Failed: +0, +Passed: +[1-9][0-9]*, +Skipped: +0,' "$RUNNER_TEMP/check.log"
           grep -Eq '^RESULT: PASS=([5-9][0-9]|[1-9][0-9]{2,}) FAIL=0$' "$RUNNER_TEMP/check.log"
@@ -72,7 +74,7 @@ jobs:
             echo "- Tracked files — ${{ steps.tree.outcome }}"
             if [[ -f "$RUNNER_TEMP/check.log" ]]; then
               echo '~~~'
-              sed -nE '/^(Passed!|Failed!|RESULT: PASS=|postgres \(PostgreSQL\)|Python 3\.|v24\.|8\.0\.[0-9]+$)/p' "$RUNNER_TEMP/check.log"
+              sed -nE '/^(Passed!|Failed!|RESULT: PASS=|postgres \(PostgreSQL\)|Python 3\.|v24\.|\.NET SDK 10\.|Microsoft\.AspNetCore\.App 10\.)/p' "$RUNNER_TEMP/check.log"
               echo '~~~'
             fi
           } >> "$GITHUB_STEP_SUMMARY"

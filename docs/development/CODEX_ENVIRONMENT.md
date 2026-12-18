@@ -38,8 +38,8 @@ echo 'EduFlow checkout unavailable. Run bash scripts/codex/setup.sh after checko
 
 ## Что устанавливается
 
-- SDK .NET 8.0.428 с builds.dotnet.microsoft.com. SHA-512 из метаданных
-  [Microsoft .NET 8](https://builds.dotnet.microsoft.com/dotnet/release-metadata/8.0/releases.json).
+- SDK .NET 10.0.405 с builds.dotnet.microsoft.com. SHA-512 из метаданных
+  [Microsoft .NET 10](https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json).
 - PostgreSQL 16.14 из стороннего npm-пакета
   `@embedded-postgres/linux-x64@16.14.0-beta.17`. SHA-256 зафиксирован по архиву
   этапа 0.4. npm проверяет целостность при загрузке. Это не системная установка psql.
@@ -50,6 +50,8 @@ echo 'EduFlow checkout unavailable. Run bash scripts/codex/setup.sh after checko
   окружение. Транзитивные версии Python и NuGet могут меняться.
 
 Кэш находится в `$(git rev-parse --absolute-git-dir)/eduflow-codex`.
+SDK установлен в отдельном каталоге для каждой версии. Кэш SDK 8 можно оставить.
+Скрипт проверяет выбранную версию и выводит список runtime.
 Повторный запуск использует готовые инструменты, проверяет ключи зависимостей
 и выполняет restore. Изменения PATH действуют только внутри скриптов.
 При ошибке системного mutex NuGet-Migrations запросите в Codex разрешение

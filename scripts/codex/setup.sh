@@ -13,7 +13,7 @@ exec 9>"$cache/setup.lock"
 flock -n 9 || { echo 'Another EduFlow setup/check is running.' >&2; exit 1; }
 export HOME="$cache" DOTNET_CLI_HOME="$cache" NUGET_PACKAGES="$cache/nuget"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
-sdk=8.0.428
+sdk=10.0.405
 pg=16.14.0-beta.17
 export DOTNET_ROOT="$cache/sdk-$sdk"
 postgres_dir="$cache/pg-$pg"
@@ -25,7 +25,7 @@ if [[ ! -d $DOTNET_ROOT ]]; then
   curl --proto '=https' --proto-redir '=https' --retry 2 -fsSL \
     "https://builds.dotnet.microsoft.com/dotnet/Sdk/$sdk/dotnet-sdk-$sdk-linux-x64.tar.gz" -o "$stage/sdk.gz"
   (cd "$stage"
-   echo '33212bb99a2bf003973d41106c7e8fe94208a12958ff601d4a476be379403c85a7dc9183a6ec64dfb44ded7102965be09f35add1758e68e9251bae7891d7b7bf  sdk.gz' | sha512sum -c -
+   echo '04194d97c08e371b9a91fa0617ad23dc6b228d3f7c776201c01af1433d569f95f3f30c88c6617c3bbc70f54eb8b4c4333a8b02bdb3ec80fb684dce54e2a37da5  sdk.gz' | sha512sum -c -
    mkdir unpacked
    tar xzf sdk.gz -C unpacked)
   mv "$stage/unpacked" "$DOTNET_ROOT"
@@ -40,7 +40,9 @@ if [[ ! -d $postgres_dir ]]; then
    for lib in libicu*.60.2; do ln -s "$lib" "${lib%.2}"; done)
   mv "$stage" "$postgres_dir"
 fi
-dotnet --version
+[[ -x $DOTNET_ROOT/dotnet && $(dotnet --version) == "$sdk" ]] || { echo "Expected SDK $sdk in $DOTNET_ROOT" >&2; exit 1; }
+echo ".NET SDK $sdk"
+dotnet --list-runtimes
 postgres --version
 node -v
 python3 -V
