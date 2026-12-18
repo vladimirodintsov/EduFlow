@@ -23,3 +23,9 @@
 - [Информационная архитектура](docs/DESIGN.md) · [План задач](docs/ROADMAP.md) · [Тестирование](docs/TESTING.md)
 
 Product Owner утвердил EduFlow SaaS Architecture v1.2 как основу разработки. Параметры приглашений, восстановления доступа и юридические вопросы требуют отдельного согласования в соответствующих задачах. Сверяй утверждённый объём с PRD.
+
+## Интерфейс EduFlow
+
+- Только для frontend, UI/UX, адаптивности и визуального ревью читай [DESIGN.md](docs/DESIGN.md), выбирай нужные [макеты](docs/design/INDEX.md), соблюдай [поправки MVP](docs/design/MVP_CORRECTIONS.md) и проверяй [адаптивность](docs/design/RESPONSIVE.md). Для backend эти Skills не загружай.
+- Приоритет по убыванию — SaaS v1.2 и PRD → EduFlow Design v1.0 и DESIGN.md → оригинальные макеты и токены → [eduflow-anti-slop](.agents/skills/eduflow-anti-slop/SKILL.md) → [сторонние Anti-Slop](docs/design/UPSTREAM.md). Применяй проектный Skill, при отсутствии в каталоге читай по ссылке.
+- При разработке используй antislop в режиме During, по задаче подключай antislop-ui, antislop-human и antislop-layoutmobile. antislop-pixel применяй только по необходимости для сравнения с утверждёнными макетами. Не меняй по совету Skills палитру, логотип, компоновку, светлую тему или бизнес-логику.
