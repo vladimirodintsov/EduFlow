@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/EduFlow.Infrastructure/EduFlow.Infrastructure.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <ProjectReference Include="../../src/EduFlow.Api/EduFlow.Api.csproj" />
   </ItemGroup>
 </Project>

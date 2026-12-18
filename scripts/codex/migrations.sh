@@ -21,6 +21,8 @@ fi
 grep -F 'Refusing InitialCreate' "$run/legacy.log"
 migrate eduflow_a2
 migrate upgrade
+migrate a4upgrade
+dotnet "$checks" "$run" accounts
 if migrate unmapped >"$run/unmapped.log" 2>&1; then
   echo "Unexpected unmapped migration success" >&2
   exit 1

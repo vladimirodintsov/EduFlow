@@ -14,6 +14,9 @@ public class AppDbContext : DbContext
     public DbSet<InviteLink> InviteLinks => Set<InviteLink>();
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<AccountChallenge> AccountChallenges => Set<AccountChallenge>();
+    public DbSet<AccountSession> AccountSessions => Set<AccountSession>();
+    public DbSet<AccountAudit> AccountAudits => Set<AccountAudit>();
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<TenantMember> TenantMembers => Set<TenantMember>();
 
@@ -34,10 +37,44 @@ public class AppDbContext : DbContext
         Scoped<Lesson>();
         Scoped<InviteLink>();
 
+        model.Entity<User>(e =>
+        {
+            e.Property(u => u.Email).HasMaxLength(254);
+            e.Property(u => u.NormalizedEmail).HasMaxLength(254);
+            e.HasIndex(u => u.NormalizedEmail).IsUnique();
+            e.Property(u => u.State).HasConversion<string>().HasDefaultValue(AccountState.Pending);
+            e.Property(u => u.SecurityStamp).IsConcurrencyToken();
+        });
+
+        model.Entity<AccountChallenge>(e =>
+        {
+            e.Property(c => c.Purpose).HasConversion<string>();
+            e.HasIndex(c => c.TokenHash).IsUnique();
+            e.HasIndex(c => c.ExpiresAt);
+            e.HasOne<User>().WithMany().HasForeignKey(c => c.UserId);
+        });
+
+        model.Entity<AccountSession>(e =>
+        {
+            e.HasIndex(s => s.TokenHash).IsUnique();
+            e.HasIndex(s => new { s.UserId, s.ExpiresAt });
+            e.HasIndex(s => s.ExpiresAt);
+            e.Property(s => s.Device).HasMaxLength(256);
+            e.HasOne<User>().WithMany().HasForeignKey(s => s.UserId);
+        });
+
+        model.Entity<AccountAudit>(e =>
+        {
+            e.HasIndex(a => new { a.UserId, a.OccurredAt });
+            e.HasOne<User>().WithMany().HasForeignKey(a => a.UserId);
+        });
+
         model.Entity<Tenant>(e =>
         {
             e.Property(t => t.State).HasConversion<string>();
             e.HasIndex(t => t.State);
+            e.HasIndex(t => t.ProvisionedForUserId).IsUnique();
+            e.HasOne<User>().WithMany().HasForeignKey(t => t.ProvisionedForUserId);
             e.Property(t => t.CurrencyCode).HasDefaultValue("RUB");
             e.Property(t => t.Zone).HasDefaultValue("Etc/UTC");
             e.Property(t => t.CutoffHours).HasDefaultValue(24).ValueGeneratedNever();

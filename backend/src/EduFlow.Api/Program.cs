@@ -1,3 +1,4 @@
+using EduFlow.Api.Accounts;
 using EduFlow.Application.Interfaces;
 using EduFlow.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +8,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+builder.Services.AddAccounts(builder.Configuration);
 
 var conn = builder.Configuration.GetConnectionString("Default");
 if (string.IsNullOrWhiteSpace(conn))
@@ -59,8 +61,21 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api/v1"))
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    }
+    await next();
+});
 app.UseCors();
+app.UseRateLimiter();
+app.UseWhen(context => context.Request.Path.StartsWithSegments("/api/v1"), branch => branch.UseAuthentication());
 app.UseAuthorization();
 app.MapControllers();
 
 app.Run();
+
+public partial class Program;
