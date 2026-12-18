@@ -32,6 +32,9 @@ initdb -D "$run/db" -U ef --auth-local=trust --auth-host=reject --locale=C -E UT
 pg_ctl -D "$run/db" -l "$run/postgres.log" -o "-h '' -k '$run'" -w start
 admin_token=$(openssl rand -hex 24)
 bot_token=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  printf "::add-mask::%s\n" "$admin_token" "$bot_token" >&2
+fi
 (cd backend/src/EduFlow.Api
  exec env -i PATH="$PATH" HOME="$HOME" DOTNET_ROOT="$DOTNET_ROOT" TZ=UTC \
    App__AdminToken="$admin_token" App__BotToken="$bot_token" \
