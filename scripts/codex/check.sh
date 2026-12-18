@@ -55,7 +55,8 @@ done
 [[ -n $url ]] || { echo 'API startup timeout' >&2; exit 1; }
 curl --noproxy '*' -fsS --max-time 15 -H "X-Admin-Token: $admin_token" "$url/api/settings" >/dev/null
 (cd frontend
- VITE_API_BASE="$url/api" exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 15173 --strictPort
+ # Keep the readiness URL contiguous even when CI enables ANSI colors.
+ NO_COLOR=1 VITE_API_BASE="$url/api" exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 15173 --strictPort
 ) >"$run/web.log" 2>&1 & web=$!
 for i in {1..30}; do
   kill -0 "$web"
