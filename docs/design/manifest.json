@@ -1,0 +1,159 @@
+{
+  "version": "1.0",
+  "mockupCount": 18,
+  "logoCount": 1,
+  "assets": [
+    {
+      "path": "docs/design/mockups/desktop/dashboard.png",
+      "title": "Главная",
+      "route": "/",
+      "width": 1672,
+      "height": 941,
+      "sha256": "238eea5778a767f5a1405646ed526ca7df5ea6a59debd744972433fbe5748f3e"
+    },
+    {
+      "path": "docs/design/mockups/desktop/schedule.png",
+      "title": "Расписание",
+      "route": "/schedule",
+      "width": 1672,
+      "height": 941,
+      "sha256": "4708215f9ba2e082b44c57f9a405e2655fdc920a0f707772fc4cba90701808c1"
+    },
+    {
+      "path": "docs/design/mockups/desktop/students.png",
+      "title": "Ученики",
+      "route": "/students",
+      "width": 1672,
+      "height": 941,
+      "sha256": "53b41d587b99cee1e0277c516e6d605968d5dcb394498d6b4f5208602407cf29"
+    },
+    {
+      "path": "docs/design/mockups/desktop/finance.png",
+      "title": "Финансы",
+      "route": "/finance",
+      "width": 1672,
+      "height": 941,
+      "sha256": "d2b52669912c26b0341987c37da5d9014303076f7637976514a2d9d1b9569797"
+    },
+    {
+      "path": "docs/design/mockups/desktop/requests.png",
+      "title": "Заявки",
+      "route": "/requests",
+      "width": 1672,
+      "height": 941,
+      "sha256": "6bfdba3c517f2d800e9dadff572391cda350e8dc55fc9acc9bf225377e3c19c9"
+    },
+    {
+      "path": "docs/design/mockups/desktop/student-detail.png",
+      "title": "Карточка ученика",
+      "route": "/students/:id",
+      "width": 1672,
+      "height": 941,
+      "sha256": "60b42df548fd02ed5c18a0629a950d843fdfbc57a6af1899f52440b8b2d09b34"
+    },
+    {
+      "path": "docs/design/mockups/desktop/settings.png",
+      "title": "Настройки",
+      "route": "/settings",
+      "width": 1672,
+      "height": 941,
+      "sha256": "98f58de2bb1efbdcdb058f61f5e43f94516c3d3414392f236c22e06866ef0c9c"
+    },
+    {
+      "path": "docs/design/mockups/desktop/login.png",
+      "title": "Вход",
+      "route": "/login",
+      "width": 1536,
+      "height": 1024,
+      "sha256": "e3591885b314ebbb0ced3840cce239da2207a100530c0af581c5d751fa2673ab"
+    },
+    {
+      "path": "docs/design/mockups/desktop/register.png",
+      "title": "Регистрация",
+      "route": "/register",
+      "width": 1536,
+      "height": 1024,
+      "sha256": "629c027a594d10dceddf100b990984fdd1f0cefd8fd65a6874ec8a2ce6a23e25"
+    },
+    {
+      "path": "docs/design/mockups/desktop/recovery.png",
+      "title": "Восстановление",
+      "route": "/forgot",
+      "width": 1536,
+      "height": 1024,
+      "sha256": "6acdd73a207a8687e58dac6350aa7ed2031486587813f5919ab78164c5261570"
+    },
+    {
+      "path": "docs/design/mockups/mobile/dashboard.png",
+      "title": "Главная",
+      "route": "/",
+      "width": 852,
+      "height": 1846,
+      "sha256": "1a1eac07f4ea87f5ac87a419dccfee2795841652eefc3574313636216a19f6db"
+    },
+    {
+      "path": "docs/design/mockups/mobile/schedule.png",
+      "title": "Расписание",
+      "route": "/schedule",
+      "width": 852,
+      "height": 1846,
+      "sha256": "cbbd50dd509c2b6228b2d00eb6bc5168555ebb3007935d9b6c7d5cbe22c14d25"
+    },
+    {
+      "path": "docs/design/mockups/mobile/students.png",
+      "title": "Ученики",
+      "route": "/students",
+      "width": 852,
+      "height": 1846,
+      "sha256": "4e8d4664e23a56fbaa83babfbb8a3e5d86675b026ffa48a99858d41655a17cce"
+    },
+    {
+      "path": "docs/design/mockups/mobile/finance.png",
+      "title": "Финансы",
+      "route": "/finance",
+      "width": 852,
+      "height": 1846,
+      "sha256": "7b9a54657db8d6d37ac28d3bd038bbb71d81aeec81170fddc49b772489359fb9"
+    },
+    {
+      "path": "docs/design/mockups/telegram/student-menu.png",
+      "title": "Меню ученика",
+      "route": "Telegram",
+      "width": 941,
+      "height": 1672,
+      "sha256": "b6c348c10d07119d47a8435a52517fccde516c6af0283fa6faf827f6115bf371"
+    },
+    {
+      "path": "docs/design/mockups/telegram/booking.png",
+      "title": "Запись на занятие",
+      "route": "Telegram",
+      "width": 897,
+      "height": 1753,
+      "sha256": "2374735609e0e49b8b8e9e648b3a74c472dc9294b39b1cf4decf31dac343de85"
+    },
+    {
+      "path": "docs/design/mockups/telegram/lessons-balance.png",
+      "title": "Занятия и баланс",
+      "route": "Telegram",
+      "width": 1024,
+      "height": 1536,
+      "sha256": "e97453248b9851699e4ec5576185788a3f213b949700d9a0d615b109483ae035"
+    },
+    {
+      "path": "docs/design/mockups/telegram/teacher-requests.png",
+      "title": "Заявки преподавателю",
+      "route": "Telegram",
+      "width": 887,
+      "height": 1774,
+      "sha256": "cbb440838646b117b118d8ea657cb55f2ec4403282bba0f914ef6c7a73b9501a"
+    },
+    {
+      "path": "docs/design/brand/logo-original.webp",
+      "title": "Оригинальный логотип",
+      "route": "brand",
+      "width": 1254,
+      "height": 1254,
+      "sha256": "004742fe32f2a4589d6f16f84e635fb27c5a67b076e32085eb1c034d99bc7353"
+    }
+  ]
+}
