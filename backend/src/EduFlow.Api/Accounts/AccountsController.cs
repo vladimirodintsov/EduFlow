@@ -39,7 +39,13 @@ public sealed class AccountsController(AccountService accounts, AccountSessions 
 
     [HttpGet("auth/confirm-email")]
     [HttpGet("auth/reset-password")]
-    public IActionResult ChallengeLanding() => Ok(new { method = "POST", csrf = "/api/v1/auth/csrf" });
+    public IActionResult ChallengeLanding()
+    {
+        if (AccountBrowser.WantsHtml(Request))
+            return Redirect(Request.Path.Value!.EndsWith("/reset-password", StringComparison.OrdinalIgnoreCase)
+                ? "/reset" : "/verify");
+        return Ok(new { method = "POST", csrf = "/api/v1/auth/csrf" });
+    }
 
     [HttpPost("auth/confirm-email")]
     [EnableRateLimiting("accounts-challenge")]

@@ -71,7 +71,7 @@ ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=https://localhost:5001 \
 Первые две команды выполняются один раз. [Работа с миграциями](docs/DATABASE.md#миграции-ef-core-в-a2).
 Используйте только синтетические данные. Для полного прогона с тестовым аккаунтом выполните `bash scripts/codex/check.sh`. Cookie-сессия и выбор пространства описаны в [API A6](docs/ARCHITECTURE.md#api-рабочих-пространств-a6).
 
-Клиенты Vue и Telegram-бот ещё используют старые контракты. Для них в плане предусмотрены A7 и T0. Проверки сборки и импорта запускаются из `scripts/codex/check.sh`.
+Vue использует cookie-сессию и API A4–A6. Подробности запуска за общим HTTPS origin и браузерных проверок описаны в [TESTING](docs/TESTING.md#a7--браузер-и-сессия). Переход Telegram-бота на новый транспорт запланирован в T0.
 
 ## Через Docker Compose
 

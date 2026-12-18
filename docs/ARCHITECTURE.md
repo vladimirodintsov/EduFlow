@@ -30,7 +30,7 @@ Docker Compose сохраняет Vue 3/Vite/Pinia, ASP.NET Core, PostgreSQL и 
 - POST `/api/v1/auth/register` и `/api/v1/auth/forgot-password` принимают `email`. Почтовые ссылки ведут на безопасные GET `/api/v1/auth/confirm-email` или `/api/v1/auth/reset-password`. GET возвращает метаданные API. Клиент передаёт `token` из фрагмента ссылки и `password` в POST по тому же пути из браузера, запросившего письмо. Успешное подтверждение или reset возвращает 204. Вход выполняется отдельным запросом.
 - POST `/api/v1/auth/login` принимает `email` и `password`. POST `/api/v1/auth/logout` завершает текущую сессию. GET `/api/v1/sessions` показывает активные устройства, POST `/api/v1/sessions/{id}/revoke` идемпотентно отзывает собственную сессию.
 - POST `/api/v1/workspaces/become-teacher` принимает `name`, создаёт Tenant с Owner и возвращает `tenantId`. Повтор возвращает UUID того же пространства. GET `/api/v1/me` показывает активные членства. Выбор активного членства и TenantContext относятся к A6.
-- HTTPS origin задаётся в `Accounts__PublicOrigin`. Для SMTP с STARTTLS используются `Accounts__Smtp__Host`, `Accounts__Smtp__From`, опциональные `Accounts__Smtp__Port` (587 по умолчанию), `Accounts__Smtp__User` и `Accounts__Smtp__Password`. Транспорт подменяется через `IAccountMail`. Очередь запросов ограничена и хранится в памяти процесса. После перезапуска или сбоя SMTP письмо запрашивается заново. Браузерные формы запланированы в A7. A4 проверяется в закрытом Development-стенде с синтетическим профилем.
+- HTTPS origin задаётся в `Accounts__PublicOrigin`. Для SMTP с STARTTLS используются `Accounts__Smtp__Host`, `Accounts__Smtp__From`, опциональные `Accounts__Smtp__Port` (587 по умолчанию), `Accounts__Smtp__User` и `Accounts__Smtp__Password`. Транспорт подменяется через `IAccountMail`. Очередь запросов ограничена и хранится в памяти процесса. После перезапуска или сбоя SMTP письмо запрашивается заново. Браузерные формы реализованы в A7. A4 проверяется в закрытом Development-стенде с синтетическим профилем.
 
 ## API способов входа A5
 
@@ -39,7 +39,7 @@ Docker Compose сохраняет Vue 3/Vite/Pinia, ASP.NET Core, PostgreSQL и 
 |Маршрут|Назначение|
 |---|---|
 |POST `/telegram/start`|Принимает `purpose` со значением `login`, `recovery`, `link` или `reauthenticate`. Возвращает `authorizationUrl`. Для `link` нужна действующая сессия и `freshProof` Email, для `reauthenticate` — действующая сессия. `login` и `recovery` начинаются без активной сессии.|
-|GET и POST `/telegram/callback`|GET служит зарегистрированным redirect. Клиент в том же браузере берёт `code` и `state` из query и передаёт вместе с сохранённой `purpose` в POST. Вход создаёт серверную сессию, остальные цели выдают `proof`. Интеграция этого перехода в Vue относится к A7.|
+|GET и POST `/telegram/callback`|GET служит зарегистрированным redirect. Для браузера он перенаправляет на `/auth/callback` и переносит `code` и `state` во фрагмент. Vue удаляет фрагмент из истории и передаёт значения вместе с сохранённой `purpose` в POST. JSON-контракт GET сохраняется. Вход создаёт серверную сессию, остальные цели выдают `proof`. Интеграция этого перехода в Vue относится к A7.|
 |POST `/telegram/recover`|Принимает `proof` восстановления. Отзывает прежние сессии и создаёт новую.|
 |POST `/methods/email/reauthenticate`|Проверяет `password` текущего User и выдаёт `proof` владения Email.|
 |POST `/methods/email/start`|С `email` и Telegram `freshProof` запрашивает письмо. Ответ 202 одинаков для свободного и занятого Email.|

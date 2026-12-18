@@ -27,6 +27,10 @@ internal static class AccountBrowser
     public const string BrowserCookie = "__Host-eduflow-browser";
     public const string CsrfHeader = "X-CSRF-Token";
 
+    public static bool WantsHtml(HttpRequest request) =>
+        request.GetTypedHeaders().Accept?.Any(value =>
+            value.MediaType.Value == "text/html" && value.Quality != 0) == true;
+
     public static CookieOptions Cookie(DateTimeOffset? expires = null) => new()
     {
         Secure = true, HttpOnly = true, SameSite = SameSiteMode.Lax, Path = "/", Expires = expires
