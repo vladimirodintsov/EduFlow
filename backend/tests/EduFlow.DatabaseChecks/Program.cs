@@ -62,6 +62,7 @@ await using var runtime = await Connect("eduflow_a2", "eduflow_runtime");
 if (await Sql("""
     SELECT (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_InitialCreate') = 1
        AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_MultiTenantFoundation') = 1
+       AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_ArchiveGuards') = 1
        AND NOT pg_has_role(current_user, 'eduflow_migrator', 'MEMBER')
        AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
        AND NOT EXISTS (SELECT FROM pg_namespace WHERE has_schema_privilege(oid, 'CREATE'))

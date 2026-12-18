@@ -131,6 +131,71 @@ internal static class FoundationChecks
         await Reject($"""UPDATE "Lessons" SET "Status"=2 WHERE "StudentId"='{a.Student}'""",
             "23514", "CK_LiveStudent");
 
+        async Task Changed(string sql, int count)
+        {
+            await using var cmd = new NpgsqlCommand(sql, connection);
+            if (await cmd.ExecuteNonQueryAsync() != count) throw new Exception($"Unexpected row count: {sql}");
+        }
+
+        string NewInvite(Guid student, Tutor profile) => $"""
+            INSERT INTO "InviteLinks" ("Id","TenantId","TutorId","StudentId","Code","ExpiresAt","Used")
+            VALUES (gen_random_uuid(),'{profile.TenantId}','{profile.Id}','{student}','test-new',now()+interval '1 day',false)
+            """;
+        string NewLesson(Guid student, Tutor profile) => $"""
+            INSERT INTO "Lessons" ("Id","TenantId","TutorId","StudentId","Date","StartTime","DurationMinutes",
+                "Status","Recurrence","Reminder24Sent","Reminder1Sent")
+            VALUES (gen_random_uuid(),'{profile.TenantId}','{profile.Id}','{student}',current_date+2,'12:00',60,2,0,false,false)
+            """;
+        await Reject(NewLesson(a.Student, a.Tutor), "23514", "CK_LiveStudent");
+        await Reject(NewInvite(a.Student, a.Tutor), "23514", "CK_LiveStudent");
+        await Reject($"""UPDATE "Students" SET "ArchivedAt"=NULL WHERE "Id"='{a.Student}'""",
+            "23514", "CK_StudentArchived");
+        await Reject($"""UPDATE "InviteLinks" SET "Used"=true WHERE "StudentId"='{a.Student}'""",
+            "23514", "CK_LiveStudent");
+        await Reject($"""UPDATE "InviteLinks" SET "ExpiresAt"="ExpiresAt"+interval '1 day' WHERE "StudentId"='{a.Student}'""",
+            "23514", "CK_LiveStudent");
+        await Changed($"""UPDATE "Students" SET "ArchivedAt"="ArchivedAt" WHERE "Id"='{a.Student}'""", 1);
+        await Changed($"""UPDATE "Lessons" SET "CancelReason"='history' WHERE "StudentId"='{a.Student}' AND "Status"=4""", 2);
+        await Changed($"""UPDATE "InviteLinks" SET "ExpiresAt"=now() WHERE "StudentId"='{a.Student}'""", 1);
+        if (await a.Service.DeleteStudentAsync(a.Student) ||
+            !await db.Lessons.AnyAsync(l => l.StudentId == a.Student && l.Status == LessonStatus.Completed))
+            throw new Exception("Repeated archive changed history");
+
+        // Observe the lock rather than relying on a delay to order the two transactions.
+        async Task Race(string first, Func<Task> second)
+        {
+            await using var writer = new NpgsqlConnection(connection.ConnectionString);
+            await writer.OpenAsync();
+            await using var tx = await writer.BeginTransactionAsync();
+            await using var write = new NpgsqlCommand(first, writer, tx);
+            if (await write.ExecuteNonQueryAsync() != 1) throw new Exception("Missing race fixture");
+            var pending = second();
+            await using var blocked = new NpgsqlCommand(
+                $"SELECT pg_backend_pid() = ANY(pg_blocking_pids({connection.ProcessID}))", writer, tx);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (await blocked.ExecuteScalarAsync(timeout.Token) is not true)
+                await Task.Delay(10, timeout.Token);
+            await tx.CommitAsync();
+            await pending;
+        }
+
+        string Archive(Guid id) => $"""UPDATE "Students" SET "ArchivedAt"=now() WHERE "Id"='{id}'""";
+        await Race(Archive(b.Student), () => Reject(NewInvite(b.Student, b.Tutor), "23514", "CK_LiveStudent"));
+        var secondStudent = (await b.Service.ListStudentsAsync()).Single().Id;
+        await Race(NewLesson(secondStudent, b.Tutor), () => Changed(Archive(secondStudent), 1));
+        if (!await db.Lessons.AnyAsync(l => l.StudentId == secondStudent && l.Status == LessonStatus.Cancelled))
+            throw new Exception("Archive missed a concurrent lesson");
+
+        var other = (await a.Service.ListStudentsAsync()).Single().Id;
+        await Reject($"""UPDATE "Lessons" SET "StudentId"='{other}' WHERE "StudentId"='{a.Student}'""",
+            "23514", "CK_HistoryOwner");
+        await Reject($"""UPDATE "InviteLinks" SET "StudentId"='{other}' WHERE "StudentId"='{a.Student}'""",
+            "23514", "CK_HistoryOwner");
+        var active = await a.Service.CreateInviteAsync(other);
+        var lesson = await a.Service.CreateLessonAsync(new(other, DateOnly.FromDateTime(DateTime.UtcNow.AddDays(8)),
+            "09:00", 60, Recurrence.Once, null));
+        if (active == null || !lesson.ok) throw new Exception("Missing revocation fixture");
+
         await db.Database.ExecuteSqlInterpolatedAsync($"""UPDATE "Tenants" SET "State"='Closed' WHERE "Id"={tenant}""");
         await using var command = new NpgsqlCommand(revoke, connection);
         if (await command.ExecuteNonQueryAsync() != 1 || await a.Service.ListStudentsAsync() is not [] ||
@@ -138,6 +203,15 @@ internal static class FoundationChecks
             throw new Exception("Revocation failed");
         await Reject($"""UPDATE "Students" SET "TutorId"='{tutor}' WHERE "TenantId"='{tenant}'""",
             "23514", "CK_LiveTeacher");
+        await Reject($"""UPDATE "TenantMembers" SET "State"='Active' WHERE "Id"='{tutor}'""",
+            "23514", "CK_MemberRevoked");
+        await Reject(NewInvite(other, a.Tutor), "23514", "CK_LiveTeacher");
+        await Reject($"""UPDATE "InviteLinks" SET "Used"=true WHERE "StudentId"='{other}'""",
+            "23514", "CK_LiveTeacher");
+        await Reject($"""UPDATE "Lessons" SET "Date"="Date"+1 WHERE "StudentId"='{other}'""",
+            "23514", "CK_LiveTeacher");
+        await Changed($"""UPDATE "Students" SET "ArchivedAt"=now() WHERE "Id"='{other}'""", 1);
+        await Changed($"""UPDATE "Lessons" SET "CancelReason"='history' WHERE "StudentId"='{other}' AND "Status"=4""", 1);
         Console.WriteLine("A3 upgrade, synthetic profiles, FK, membership and archive checks passed.");
     }
 }
