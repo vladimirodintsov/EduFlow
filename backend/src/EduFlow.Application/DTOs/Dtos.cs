@@ -1,4 +1,5 @@
 using EduFlow.Domain.Enums;
+using System.Text.Json.Serialization;
 
 namespace EduFlow.Application.DTOs;
 
@@ -8,8 +9,10 @@ public record StudentDto(
     bool CancellationRuleEnabled, int? CancelCutoffHours,
     bool IsLinked, DateTime CreatedAt);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public record CreateStudentDto(string Name, string Contact, decimal LessonPrice);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public record UpdateStudentDto(
     string? Name, string? Contact, decimal? LessonPrice,
     bool? CancellationRuleEnabled, int? CancelCutoffHours, bool? IsActive);
@@ -17,6 +20,7 @@ public record UpdateStudentDto(
 // ---------- Schedule templates (слоты преподавателя) ----------
 public record TemplateSlotDto(Guid Id, int DayOfWeek, string StartTime, int DurationMinutes, bool IsBlocked);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public record CreateTemplateSlotDto(int DayOfWeek, string StartTime, int DurationMinutes, bool IsBlocked);
 
 // ---------- Lessons ----------
@@ -25,9 +29,11 @@ public record LessonDto(
     int DurationMinutes, LessonStatus Status, Recurrence Recurrence,
     decimal Price, string? CancelReason, string? CancelledBy);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public record CreateLessonDto(Guid StudentId, DateOnly Date, string StartTime,
     int DurationMinutes, Recurrence Recurrence, DateOnly? RepeatUntil);
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public record RescheduleLessonDto(DateOnly Date, string StartTime);
 
 // ---------- Invite links ----------

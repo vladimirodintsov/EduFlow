@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace EduFlow.Infrastructure.Accounts;
 
-public sealed class AccountSessions(AppDbContext db, TimeProvider clock)
+public sealed class AccountSessions(AccountsDbContext db, TimeProvider clock)
 {
     public static readonly TimeSpan AbsoluteLifetime = TimeSpan.FromDays(7);
     private static readonly TimeSpan IdleLifetime = TimeSpan.FromHours(12);
@@ -71,45 +71,62 @@ public sealed class AccountSessions(AppDbContext db, TimeProvider clock)
         if (user is null || session is null)
             return null;
 
-        var existing = await db.Tenants
-            .Where(t => t.ProvisionedForUserId == userId)
-            .Select(t => new
-            {
-                t.Id,
-                t.State,
-                HasActiveOwner = db.TenantMembers.Any(m => m.TenantId == t.Id &&
-                    m.UserId == userId && m.Role == MemberRole.Owner && m.State == MemberState.Active)
-            })
-            .SingleOrDefaultAsync(ct);
-        if (existing is not null)
-            return existing.State == TenantState.Active && existing.HasActiveOwner
-                ? new(existing.Id, null, null)
-                : null;
+        var workspace = await db.Database.SqlQuery<ProvisionedWorkspace>(
+            $"""SELECT * FROM ef.provision_workspace({userId}, {name})""").SingleOrDefaultAsync(ct);
+        if (workspace is null)
+            return null;
+        if (!workspace.Created)
+            return new(workspace.TenantId, null, null);
 
-        // A3 requires a Draft, then its active Owner, then the Active transition.
-        var tenant = new Tenant { Id = Guid.NewGuid(), Name = name, ProvisionedForUserId = userId };
-        db.TenantMembers.Add(new TenantMember
-        {
-            Tenant = tenant, UserId = userId, Role = MemberRole.Owner, State = MemberState.Active
-        });
         if (await RevokeAsync(userId, sessionId, now, ct) != 1)
             return null;
-
         var token = Create(user, session.Device, now, session);
         Audit(userId, "workspace.created", now);
         await db.SaveChangesAsync(ct);
-        tenant.State = TenantState.Active;
-        await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return new(tenant.Id, token, session.ExpiresAt);
+        return new(workspace.TenantId, token, session.ExpiresAt);
     }
 
     public Task<List<WorkspaceMembership>> MembershipsAsync(Guid userId, CancellationToken ct) =>
-        db.TenantMembers.Where(m => m.UserId == userId && m.State == MemberState.Active &&
-                m.Tenant.State == TenantState.Active)
-            .OrderBy(m => m.Id)
-            .Select(m => new WorkspaceMembership(m.Id, m.TenantId, m.Tenant.Name, m.Role.ToString()))
-            .ToListAsync(ct);
+        db.Database.SqlQuery<WorkspaceMembership>($"""SELECT * FROM ef.list_workspaces({userId})""")
+            .OrderBy(m => m.MembershipId).ToListAsync(ct);
+
+    public async Task<WorkspaceSelection> SelectWorkspaceAsync(Guid userId, Guid sessionId, Guid memberId,
+        long expectedVersion, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var session = await LockActiveAsync(userId, sessionId, ct);
+        if (session is null)
+            return new(WorkspaceResult.Unauthenticated);
+        if (session.WorkspaceVersion != expectedVersion)
+            return new(WorkspaceResult.Stale);
+        var membership = await WorkspaceMembership.LockAsync(db, userId, memberId, ct);
+        if (membership is null)
+            return new(WorkspaceResult.Unavailable);
+        if (membership.Role != nameof(MemberRole.Owner))
+            return new(WorkspaceResult.Forbidden);
+
+        var version = checked(expectedVersion + 1);
+        await db.AccountSessions.Where(s => s.Id == sessionId && s.UserId == userId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.ActiveTenantId, membership.TenantId)
+                .SetProperty(x => x.ActiveMemberId, membership.MembershipId)
+                .SetProperty(x => x.WorkspaceVersion, version), ct);
+        await tx.CommitAsync(ct);
+        return new(WorkspaceResult.Allowed, version);
+    }
+
+    public Task<AccountSession?> GetCurrentAsync(Guid userId, Guid sessionId, CancellationToken ct) =>
+        FindActiveAsync(userId, sessionId, clock.GetUtcNow(), ct);
+
+    internal async Task<AccountSession?> LockActiveAsync(Guid userId, Guid sessionId, CancellationToken ct)
+    {
+        if (await LockUserAsync(userId, ct) is null)
+            return null;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""SELECT "Id" FROM "AccountSessions" WHERE "Id" = {sessionId} AND "UserId" = {userId} FOR UPDATE""", ct);
+        return await FindActiveAsync(userId, sessionId, clock.GetUtcNow(), ct);
+    }
 
     internal async Task<User?> LockUserAsync(Guid userId, CancellationToken ct) =>
         (await db.Users.FromSqlInterpolated($"""
@@ -147,4 +164,14 @@ public sealed class AccountSessions(AppDbContext db, TimeProvider clock)
 public sealed record DeviceSession(Guid Id, string Device, DateTimeOffset StartedAt, DateTimeOffset LastSeenAt,
     DateTimeOffset ExpiresAt, bool Current);
 public sealed record TeacherWorkspace(Guid TenantId, string? Token, DateTimeOffset? ExpiresAt);
-public sealed record WorkspaceMembership(Guid MembershipId, Guid TenantId, string Name, string Role);
+public sealed record WorkspaceMembership(Guid MembershipId, Guid TenantId, string Name, string Role)
+{
+    internal static Task<WorkspaceMembership?> LockAsync(AppDbContext db, Guid userId, Guid memberId,
+        CancellationToken ct) =>
+        db.Database.SqlQuery<WorkspaceMembership>($"""SELECT * FROM ef.lock_workspace({userId}, {memberId})""")
+            .SingleOrDefaultAsync(ct);
+}
+
+internal sealed record ProvisionedWorkspace(Guid TenantId, bool Created);
+public enum WorkspaceResult { Allowed, Unauthenticated, Stale, Unavailable, Forbidden }
+public sealed record WorkspaceSelection(WorkspaceResult Result, long? WorkspaceVersion = null);

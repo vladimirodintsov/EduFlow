@@ -31,9 +31,12 @@ internal static class AccountChecks
 
     public static async Task RunAsync(NpgsqlConnection db)
     {
-        Environment.SetEnvironmentVariable("ConnectionStrings__Default", db.ConnectionString);
+        var settings = new NpgsqlConnectionStringBuilder(db.ConnectionString);
+        settings.Username = "eduflow_runtime";
+        Environment.SetEnvironmentVariable("ConnectionStrings__Default", settings.ConnectionString);
+        settings.Username = "eduflow_accounts";
+        Environment.SetEnvironmentVariable("ConnectionStrings__Accounts", settings.ConnectionString);
         Environment.SetEnvironmentVariable("Accounts__PublicOrigin", Origin.GetLeftPart(UriPartial.Authority));
-        Environment.SetEnvironmentVariable("App__SyntheticTutorId", Guid.NewGuid().ToString());
 
         var mail = new CapturedMail();
         using var factory = new WebApplicationFactory<AccountsController>().WithWebHostBuilder(host =>

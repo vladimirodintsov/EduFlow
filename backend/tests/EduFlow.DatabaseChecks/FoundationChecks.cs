@@ -7,12 +7,26 @@ using Npgsql;
 
 internal static class FoundationChecks
 {
+    // Run the A3 checks against the A5 schema to exercise its constraints in isolation.
+    private sealed class FoundationDbContext(DbContextOptions<AppDbContext> options) : AppDbContext(options)
+    {
+        protected override void OnModelCreating(ModelBuilder model)
+        {
+            base.OnModelCreating(model);
+            foreach (var entity in model.Model.GetEntityTypes())
+                model.Entity(entity.ClrType).HasQueryFilter(null);
+        }
+
+        protected override void ValidateTenantChanges() { }
+    }
+
     private record Fixture(CoreService Service, Tutor Tutor, Guid Student, Guid Template, string Code);
 
     private static async Task<Fixture> Seed(AppDbContext db, string name)
     {
         var tutor = await SyntheticProfile.CreateAsync(db, Guid.NewGuid(), name);
-        var service = new CoreService(db, new AppSettings(SyntheticTutorId: tutor.Id));
+        var service = new CoreService(db, new(tutor.TenantId, tutor.Member.UserId, tutor.Id,
+            MemberRole.Owner, TenantContextSource.BackgroundJob, "A3 fixture"));
         var student = await service.CreateStudentAsync(new("Shared name", "", 10));
         await service.CreateStudentAsync(new($"Second {name}", "", 20));
         var slot = await service.AddSlotAsync(new(2, "11:00", 60, false));
@@ -31,7 +45,7 @@ internal static class FoundationChecks
     {
         var options = new DbContextOptionsBuilder<AppDbContext>();
         DatabaseOptions.Configure(options, connection.ConnectionString);
-        await using var db = new AppDbContext(options.Options);
+        await using var db = new FoundationDbContext(options.Options);
         var a = await Seed(db, "Synthetic A");
         var b = await Seed(db, "Synthetic B");
         var tenant = a.Tutor.TenantId;

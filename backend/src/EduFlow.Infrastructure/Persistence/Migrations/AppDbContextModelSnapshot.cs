@@ -122,6 +122,12 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ActiveMemberId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ActiveTenantId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -161,6 +167,9 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasDefaultValue(1L);
 
+                    b.Property<long>("WorkspaceVersion")
+                        .HasColumnType("bigint");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ExpiresAt");
@@ -170,7 +179,12 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("UserId", "ExpiresAt");
 
-                    b.ToTable("AccountSessions");
+                    b.HasIndex("ActiveTenantId", "ActiveMemberId", "UserId");
+
+                    b.ToTable("AccountSessions", t =>
+                        {
+                            t.HasCheckConstraint("CK_Session_Workspace", "(\"ActiveTenantId\" IS NULL) = (\"ActiveMemberId\" IS NULL) AND \"WorkspaceVersion\" >= 0");
+                        });
                 });
 
             modelBuilder.Entity("EduFlow.Domain.Entities.CredentialChallenge", b =>
@@ -266,6 +280,7 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TutorId")
@@ -345,6 +360,7 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TutorId")
@@ -399,6 +415,7 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("time without time zone");
 
                     b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TutorId")
@@ -456,6 +473,7 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint");
 
                     b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("TutorId")
@@ -627,6 +645,7 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("text");
 
                     b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("UserId")
@@ -643,9 +662,6 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.HasIndex("UserId");
 
                     b.HasIndex("TenantId", "UserId")
-                        .IsUnique();
-
-                    b.HasIndex("TenantId", "Id", "UserId")
                         .IsUnique();
 
                     b.HasIndex(new[] { "TenantId" }, "UX_ActiveMember")
@@ -682,6 +698,7 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint");
 
                     b.Property<Guid>("TenantId")
+                        .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
                     b.Property<long>("Version")
@@ -775,6 +792,12 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("EduFlow.Domain.Entities.TenantMember", null)
+                        .WithMany()
+                        .HasForeignKey("ActiveTenantId", "ActiveMemberId", "UserId")
+                        .HasPrincipalKey("TenantId", "Id", "UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("EduFlow.Domain.Entities.CredentialChallenge", b =>

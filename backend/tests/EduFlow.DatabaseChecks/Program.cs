@@ -32,7 +32,7 @@ if (args[1] == "prepare")
     await using var fresh = await Connect("eduflow_a2");
     await Sql(File.ReadAllText("scripts/db/bootstrap.sql"), fresh);
     await fresh.CloseAsync();
-    foreach (var database in new[] { "upgrade", "unmapped", "a4upgrade", "a5upgrade" })
+    foreach (var database in new[] { "upgrade", "unmapped", "a4upgrade", "a5upgrade", "a6iso" })
     {
         await Sql($"CREATE DATABASE {database} TEMPLATE eduflow_a2");
         await using var connection = await Connect(database, "eduflow_migrator");
@@ -43,6 +43,7 @@ if (args[1] == "prepare")
         {
             "a4upgrade" => "ArchiveGuards",
             "a5upgrade" => "AccountsIdentity",
+            "a6iso" => "TelegramOidcCredentials",
             _ => "InitialCreate"
         };
         await db.GetService<IMigrator>().MigrateAsync(baseline);
@@ -57,13 +58,21 @@ if (args[1] == "prepare")
             user.PasswordHash = new PasswordHasher<User>().HashPassword(user, TelegramChecks.Password);
             var now = DateTimeOffset.UtcNow;
             db.Users.Add(user);
-            db.AccountSessions.Add(new AccountSession
-            {
-                UserId = user.Id, TokenHash = AccountSecret.Hash(TelegramChecks.A4Session),
-                SecurityStamp = user.SecurityStamp, Device = "A4 session", StartedAt = now, LastSeenAt = now,
-                ExpiresAt = now.AddDays(1)
-            });
             await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "AccountSessions"
+                    ("Id", "UserId", "TokenHash", "SecurityStamp", "Device", "StartedAt", "LastSeenAt", "ExpiresAt")
+                VALUES ({Guid.NewGuid()}, {user.Id}, {AccountSecret.Hash(TelegramChecks.A4Session)}, {user.SecurityStamp},
+                    'A4 session', {now}, {now}, {now.AddDays(1)})
+                """);
+            var tenant = Guid.NewGuid();
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO "Tenants" ("Id", "Name", "State", "ProvisionedForUserId")
+                    VALUES ({tenant}, 'A5 workspace', 'Draft', {user.Id});
+                INSERT INTO "TenantMembers" ("Id", "TenantId", "UserId", "Role", "State")
+                    VALUES ({Guid.NewGuid()}, {tenant}, {user.Id}, 'Owner', 'Active');
+                UPDATE "Tenants" SET "State" = 'Active' WHERE "Id" = {tenant};
+                """);
         }
         if (database == "a4upgrade")
             await Sql("""INSERT INTO "Users" ("Id") VALUES ('10000000-0000-4000-8000-000000000001')""", connection);
@@ -81,9 +90,37 @@ if (args[1] == "prepare")
     return;
 }
 
+if (args[1] is "smoke-seed" or "smoke-job")
+{
+    await using var fixture = await Connect("eduflow_a2");
+    if (args[1] == "smoke-seed")
+        await SmokeChecks.SeedAsync(fixture);
+    else
+    {
+        await using var domain = await Connect("eduflow_a2", "eduflow_runtime");
+        await using var identity = await Connect("eduflow_a2", "eduflow_accounts");
+        await SmokeChecks.RunAsync(domain.ConnectionString, identity.ConnectionString, fixture);
+    }
+    return;
+}
+
+if (args[1] == "tenant")
+{
+    await using var fixture = await Connect("a6iso");
+    await new TenantChecks(fixture).RunAsync();
+    return;
+}
+
+if (args[1] == "foundation")
+{
+    await using var upgrade = await Connect("upgrade", "eduflow_runtime");
+    await FoundationChecks.Run(upgrade);
+    return;
+}
+
 if (args[1] == "accounts")
 {
-    await using var connection = await Connect("a4upgrade", "eduflow_runtime");
+    await using var connection = await Connect("a4upgrade");
     if (await Sql("""
         SELECT count(*) = 1 FROM "Users"
         WHERE "Id" = '10000000-0000-4000-8000-000000000001' AND "Email" IS NULL
@@ -96,7 +133,13 @@ if (args[1] == "accounts")
 
 if (args[1] == "telegram")
 {
-    await using var connection = await Connect("a5upgrade", "eduflow_runtime");
+    await using var connection = await Connect("a5upgrade");
+    if (await Sql("""
+        SELECT count(*) = 1 FROM "Tenants" t JOIN "Tutors" p ON p."TenantId" = t."Id"
+        JOIN "TenantMembers" m ON m."Id" = p."Id"
+        WHERE t."Name" = 'A5 workspace' AND m."Role" = 'Owner'
+        """, connection) is not true)
+        throw new Exception("A6 did not preserve the A5 workspace and backfill its profile");
     await TelegramChecks.RunAsync(connection);
     return;
 }
@@ -115,6 +158,7 @@ if (await Sql("""
        AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_ArchiveGuards') = 1
        AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_AccountsIdentity') = 1
        AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_TelegramOidcCredentials') = 1
+       AND (SELECT count(*) FROM ef."__EFMigrationsHistory" WHERE "MigrationId" LIKE '%_TenantIsolation') = 1
        AND NOT pg_has_role(current_user, 'eduflow_migrator', 'MEMBER')
        AND NOT has_database_privilege(current_database(), 'CREATE,TEMP')
        AND NOT EXISTS (SELECT FROM pg_namespace WHERE has_schema_privilege(oid, 'CREATE'))
@@ -144,8 +188,6 @@ if (await Sql("""
     """, unmapped) is not true)
     throw new Exception("Unmapped A2 database changed");
 
-await using var upgrade = await Connect("upgrade", "eduflow_runtime");
-await FoundationChecks.Run(upgrade);
 await using var owner = await Connect("eduflow_a2");
 await RejectDdl(owner);
 Console.WriteLine("Migration history, legacy data and runtime privileges verified.");

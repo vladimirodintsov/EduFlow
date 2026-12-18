@@ -12,6 +12,7 @@ public interface ICoreService
 
     // Students
     Task<List<StudentDto>> ListStudentsAsync();
+    Task<StudentDto?> GetStudentAsync(Guid id);
     Task<StudentDto> CreateStudentAsync(CreateStudentDto dto);
     Task<StudentDto?> UpdateStudentAsync(Guid id, UpdateStudentDto dto);
     Task<bool> DeleteStudentAsync(Guid id);

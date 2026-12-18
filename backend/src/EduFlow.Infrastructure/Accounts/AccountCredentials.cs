@@ -11,7 +11,7 @@ public sealed record CredentialContext(string BrowserHash, Guid? UserId, Guid? S
 public sealed record CredentialSession(string Token, DateTimeOffset ExpiresAt);
 public enum CredentialChange { LinkTelegram, LinkEmail, UnlinkTelegram, UnlinkEmail }
 
-public sealed class AccountCredentials(AppDbContext db, AccountSessions sessions, UserManager<User> users,
+public sealed class AccountCredentials(AccountsDbContext db, AccountSessions sessions, UserManager<User> users,
     TimeProvider clock)
 {
     public static readonly TimeSpan OidcLifetime = TimeSpan.FromMinutes(5);

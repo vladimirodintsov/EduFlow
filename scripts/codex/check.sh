@@ -35,30 +35,32 @@ trap 'exit 130' INT TERM
 initdb -D "$run/db" -U ef --auth-local=trust --auth-host=reject --locale=C -E UTF8 >"$run/init.log"
 pg_ctl -D "$run/db" -l "$run/postgres.log" -o "-h '' -k '$run'" -w start
 bash scripts/codex/migrations.sh "$run"
-admin_token=$(openssl rand -hex 24)
-bot_token=$(openssl rand -hex 24)
-if [[ ${GITHUB_ACTIONS:-} == true ]]; then
-  printf "::add-mask::%s\n" "$admin_token" "$bot_token" >&2
-fi
+checks=backend/tests/EduFlow.DatabaseChecks/bin/Debug/net10.0/EduFlow.DatabaseChecks.dll
+dotnet "$checks" "$run" smoke-seed
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+  -addext 'subjectAltName=IP:127.0.0.1' -keyout "$run/api.key" -out "$run/api.crt" >"$run/tls.log" 2>&1
+chmod 600 "$run/api.key"
 (cd backend/src/EduFlow.Api
  exec env -i PATH="$PATH" HOME="$HOME" DOTNET_ROOT="$DOTNET_ROOT" TZ=UTC \
-   ASPNETCORE_ENVIRONMENT=Development App__SyntheticTutorId="$(cat /proc/sys/kernel/random/uuid)" \
-   App__AdminToken="$admin_token" App__BotToken="$bot_token" \
+   ASPNETCORE_ENVIRONMENT=Development \
+   ConnectionStrings__Accounts="Host=$run;Database=eduflow_a2;Username=eduflow_accounts" \
    ConnectionStrings__Default="Host=$run;Database=eduflow_a2;Username=eduflow_runtime" \
-   ASPNETCORE_URLS=http://127.0.0.1:0 dotnet bin/Debug/net10.0/EduFlow.Api.dll
+   ASPNETCORE_Kestrel__Certificates__Default__Path="$run/api.crt" \
+   ASPNETCORE_Kestrel__Certificates__Default__KeyPath="$run/api.key" \
+   ASPNETCORE_URLS=https://127.0.0.1:0 dotnet bin/Debug/net10.0/EduFlow.Api.dll
 ) >"$run/api.log" 2>&1 & api=$!
 
 for i in {1..60}; do
   kill -0 "$api"
-  url=$(sed -n 's/.*Now listening on: \(http:\/\/127\.0\.0\.1:[0-9]*\).*/\1/p' "$run/api.log")
+  url=$(sed -n 's/.*Now listening on: \(https:\/\/127\.0\.0\.1:[0-9]*\).*/\1/p' "$run/api.log")
   if [[ -n $url ]]; then break; fi
   sleep 1
 done
 [[ -n $url ]] || { echo 'API startup timeout' >&2; exit 1; }
-curl --noproxy '*' -fsS --max-time 15 -H "X-Admin-Token: $admin_token" "$url/api/settings" >/dev/null
+curl --noproxy '*' --cacert "$run/api.crt" -fsS --max-time 15 "$url/api/v1/auth/csrf" >/dev/null
 (cd frontend
  # Keep the readiness URL contiguous even when CI enables ANSI colors.
- NO_COLOR=1 VITE_API_BASE="$url/api" exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 15173 --strictPort
+ NO_COLOR=1 VITE_API_BASE="$url/api/v1" exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 15173 --strictPort
 ) >"$run/web.log" 2>&1 & web=$!
 for i in {1..30}; do
   kill -0 "$web"
@@ -68,5 +70,5 @@ done
 grep -q 'http://127.0.0.1:15173/' "$run/web.log"
 curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:15173/ >/dev/null
 kill -0 "$web" "$api"
-NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 API="$url" ADMIN_TOKEN="$admin_token" BOT_TOKEN="$bot_token" \
+NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 API="$url" SMOKE_CLUSTER="$run" SMOKE_CHECKS="$checks" \
   python3 scripts/smoke_test.py | tee "$run/smoke.log"

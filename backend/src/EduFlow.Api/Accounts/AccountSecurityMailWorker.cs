@@ -14,7 +14,7 @@ internal sealed class AccountSecurityMailWorker(IServiceScopeFactory scopes, Tim
             try
             {
                 await using var scope = scopes.CreateAsyncScope();
-                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var db = scope.ServiceProvider.GetRequiredService<AccountsDbContext>();
                 var mail = scope.ServiceProvider.GetRequiredService<IAccountMail>();
                 var now = clock.GetUtcNow();
                 var cutoff = now.AddDays(-7);

@@ -38,7 +38,8 @@ internal sealed class AccountCsrf(IAntiforgery antiforgery, AccountOrigin origin
     public async Task OnAuthorizationAsync(AuthorizationFilterContext context)
     {
         var request = context.HttpContext.Request;
-        if (!HttpMethods.IsPost(request.Method))
+        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) ||
+            HttpMethods.IsOptions(request.Method))
             return;
 
         if (!string.Equals(request.Headers.Origin, origin.Value, StringComparison.Ordinal) ||

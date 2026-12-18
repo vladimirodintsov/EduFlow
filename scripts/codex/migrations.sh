@@ -6,7 +6,7 @@ migrate() {
   ConnectionStrings__Migrator="Host=$run;Database=$1;Username=eduflow_migrator" \
     dotnet backend/src/EduFlow.Migrator/bin/Debug/net10.0/EduFlow.Migrator.dll
 }
-dotnet ef migrations has-pending-model-changes --no-build -p backend/src/EduFlow.Infrastructure
+dotnet ef migrations has-pending-model-changes --context AppDbContext --no-build -p backend/src/EduFlow.Infrastructure
 dotnet "$checks" "$run" prepare
 # An empty provisioned database must fail API startup before the HTTP server starts.
 if ConnectionStrings__Default="Host=$run;Database=eduflow_a2;Username=eduflow_runtime" \
@@ -20,11 +20,15 @@ if migrate legacy >"$run/legacy.log" 2>&1; then
 fi
 grep -F 'Refusing InitialCreate' "$run/legacy.log"
 migrate eduflow_a2
+dotnet ef database update TelegramOidcCredentials --context AppDbContext --no-build -p backend/src/EduFlow.Infrastructure --connection "Host=$run;Database=upgrade;Username=eduflow_migrator"
+dotnet "$checks" "$run" foundation
 migrate upgrade
 migrate a4upgrade
 dotnet "$checks" "$run" accounts
 migrate a5upgrade
 dotnet "$checks" "$run" telegram
+migrate a6iso
+dotnet "$checks" "$run" tenant
 if migrate unmapped >"$run/unmapped.log" 2>&1; then
   echo "Unexpected unmapped migration success" >&2
   exit 1

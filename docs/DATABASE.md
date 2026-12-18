@@ -128,8 +128,8 @@ scripts/db/bootstrap.sql создаёт независимые роли и сх�
 
 ```bash
 dotnet tool restore
-dotnet ef migrations add AddExample -p backend/src/EduFlow.Infrastructure -o Persistence/Migrations
-dotnet ef migrations has-pending-model-changes -p backend/src/EduFlow.Infrastructure
+dotnet ef migrations add AddExample --context AppDbContext -p backend/src/EduFlow.Infrastructure -o Persistence/Migrations
+dotnet ef migrations has-pending-model-changes --context AppDbContext -p backend/src/EduFlow.Infrastructure
 ```
 
 Фабрика DatabaseOptions использует те же настройки Npgsql и времени, что и API.
@@ -142,8 +142,8 @@ eduflow_migrator и выполните `dotnet run --project backend/src/EduFlow
 ef."__EFMigrationsHistory" и применяет недостающие миграции. При отказе на непустой
 БД без истории проверьте адрес и выделите новую пустую БД. Не исправляйте историю вручную.
 
-API получает ConnectionStrings__Default с ролью eduflow_runtime. Она читает историю,
-выполняет CRUD в public и не имеет прав создания объектов. API сверяет версии при старте.
+API получает отдельные подключения ConnectionStrings__Default и ConnectionStrings__Accounts.
+API сверяет историю миграций и проверяет обе роли при старте.
 Проверка версий не обнаруживает произвольные ручные изменения объектов PostgreSQL.
 
 ## A3 • временная модель
@@ -159,11 +159,8 @@ Tutor использует Id членства и хранит имя и тес�
 в одной транзакции. Перед отзывом владельца выведите пространство из Active.
 Два частичных индекса позволяют впоследствии снять ограничение MVP отдельно от уникальности Owner.
 
-Старый API работает только в Development с явно заданным App__SyntheticTutorId.
-При первом запуске с новым UUID создаётся синтетическое пространство с зоной Etc/UTC.
-Идентификатор задаёт сервер. Общие токены и этот выбор профиля не обеспечивают авторизацию.
-До A6 запрещено подключать реальные данные. Действующие DTO, формат цены в рублях,
-дни 0–6, коды InviteLink и время старого API сохранены до замены соответствующих модулей.
+В A6 удалены публичные legacy-маршруты и настройка синтетического профиля.
+DTO кабинета сохраняют цены в рублях, дни 0–6 и формат времени до замены модулей.
 
 Runtime не имеет DELETE на таблицах A3. DELETE карточки и IsActive=false ставят ArchivedAt.
 Триггер в той же транзакции отменяет Pending и будущие Scheduled/Confirmed по зоне Tenant,
@@ -180,3 +177,27 @@ AccountChallenges хранит хеш секрета, хеш браузера, �
 Tenant.ProvisionedForUserId уникален для непустых значений и фиксирует результат первого выбора роли преподавателя. Транзакция блокирует User, записывает Tenant в Draft и активного Owner, переводит Tenant в Active и ротирует текущую сессию.
 
 A5 добавляет миграцию `TelegramOidcCredentials` после `AccountsIdentity`. Записи User, Email и действующие сессии A4 сохраняются. Глобальные уникальные индексы защищают Telegram OIDC и нормализованный Email. Изменения способов и восстановление сериализуются блокировкой User. Успешное изменение, новый security stamp, отзыв сессий и аудит фиксируются одной транзакцией. Адреса для ожидающих уведомлений хранятся в `AccountAudits.PendingNoticeEmail` до отправки или истечения срока доставки.
+
+
+## Миграция TenantIsolation (A6)
+
+Миграция следует за `TelegramOidcCredentials`. Она сохраняет аккаунты, сессии и Tenant, дополняет отсутствующие профили Tutor активных владельцев. Существующие сессии начинают с пустым выбором и нулевой версией. Парность `ActiveTenantId` и `ActiveMemberId` проверяет CHECK. Составной FK `(ActiveTenantId, ActiveMemberId, UserId)` исключает сохранение чужого членства. Версия выбора отдельна от версии строк EF.
+
+Для новой БД роли создаёт `scripts/db/bootstrap.sql`. Перед обновлением БД A5 выполните административным подключением в целевой БД следующий блок один раз и выдайте `eduflow_accounts` отдельные учётные данные. Остальные команды bootstrap уже выполнены для существующей БД.
+
+```sql
+CREATE ROLE eduflow_accounts LOGIN NOINHERIT;
+GRANT USAGE ON SCHEMA public TO eduflow_accounts;
+CREATE ROLE eduflow_workspace NOLOGIN NOINHERIT;
+GRANT eduflow_workspace TO eduflow_migrator WITH INHERIT FALSE;
+GRANT USAGE ON SCHEMA public TO eduflow_workspace;
+```
+
+|Подключение|Права после A6|
+|---|---|
+|ConnectionStrings__Default, `eduflow_runtime`|История EF на чтение, данные пространства под RLS. На Tenant доступна настройка порога отмены. Физический DELETE заблокирован на всех семи таблицах.|
+|ConnectionStrings__Accounts, `eduflow_accounts`|Глобальные Users, AccountSessions, AccountChallenges, AccountAudits, CredentialChallenges, TelegramLogins. Обнаружение и создание пространства через узкие функции. Таблицы пространства недоступны.|
+|ConnectionStrings__Migrator, `eduflow_migrator`|Владелец таблиц и схемы `ef`. В процессе API подключения с этой ролью нет.|
+|`eduflow_workspace`|NOLOGIN. Владелец трёх функций `ef.list_workspaces`, `ef.lock_workspace` и `ef.provision_workspace`. Политики доступа только к метаданным Tenants, TenantMembers и Tutors. Функции закрыты для PUBLIC, имеют фиксированный search_path.|
+
+RLS включён и принудителен для `Tenants` по `Id` и для `TenantMembers`, `Tutors`, `Students`, `ScheduleTemplates`, `Lessons`, `InviteLinks` по `TenantId`. Политики `USING` и `WITH CHECK` сопоставляют UUID с транзакционным `app.tenant_id`. Пустой контекст скрывает все строки и блокирует вставку. Составные FK и триггеры A3 продолжают проверять вложенные ссылки и сохранять историю. Обратная миграция снимает политики и удаляет сохранённый выбор пространства, сохраняя аккаунты и бизнес-строки.
