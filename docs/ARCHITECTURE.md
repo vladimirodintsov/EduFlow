@@ -38,7 +38,7 @@ Docker Compose сохраняет Vue 3/Vite/Pinia, ASP.NET Core, PostgreSQL и 
 
 |Компонент|Жизненный цикл и действие|
 |---|---|
-|SDK 8.0.428, EF Core и Npgsql provider 8.0.10|[.NET 8](https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json) завершил поддержку 10.11.2026. До миграций перейти на .NET 10 LTS до 14.11.2028, совместимые EF/Design/tools и Npgsql 10, проверить Swashbuckle 6.6.2, xUnit и SQL|
+|SDK 10.0.405, ASP.NET Core и EF Core/Design 10.0.16, Npgsql и provider 10.0.4|[.NET 10 LTS](https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json) поддерживается до 14.11.2028|
 |PostgreSQL 16-alpine, тестовый 16.14|[16 до 09.11.2028](https://www.postgresql.org/support/versioning/). Оставить major, сверять актуальный minor, digest, контрольные суммы и доступность btree_gist в обоих окружениях|
 |Node 24, npm 11, Python 3.12|[Node 24](https://github.com/nodejs/Release#release-schedule) до апреля 2028, [Python 3.12](https://devguide.python.org/versions/) security до октября 2028. Закрепить патчи, запланировать следующий LTS и Python 3.14 после проверки aiogram|
 |Vite 5.4.21, plugin-vue 5, ESLint 9.39.5|Вне актуальных [линеек Vite](https://vite.dev/releases) и [ESLint](https://eslint.org/version-support/). Последовательно проверить миграции Vite 6→7→8 или поддерживаемый на момент PR, plugin-vue в паре, ESLint 10 и flat config|

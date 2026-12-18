@@ -8,15 +8,15 @@ source "$(dirname "${BASH_SOURCE[0]}")/setup.sh"
 export TZ=UTC PYTHONDONTWRITEBYTECODE=1
 echo "Testing working tree at $(git rev-parse HEAD)"
 dotnet build backend/EduFlow.sln --no-restore 9>&-
-dotnet test backend/EduFlow.sln --no-build 9>&-
+run=$(mktemp -d)
+echo "Test logs: $run"
+VSTEST_ARTIFACTS_DIRECTORY="$run" dotnet test backend/EduFlow.sln --no-build 9>&-
 "$venv/bin/python" -m pip check
 (cd telegram-bot
  BOT_TOKEN=123456:dummy API_BASE_URL=http://127.0.0.1/api "$venv/bin/python" -c 'import main; print(main.build_dispatcher())')
 (cd frontend; npm run build; npm run lint)
 
 # A unique private socket and database for each invocation. Never use an existing API.
-run=$(mktemp -d)
-echo "Test logs: $run"
 api=''
 web=''
 cleanup() {
@@ -43,7 +43,7 @@ fi
  exec env -i PATH="$PATH" HOME="$HOME" DOTNET_ROOT="$DOTNET_ROOT" TZ=UTC \
    App__AdminToken="$admin_token" App__BotToken="$bot_token" \
    ConnectionStrings__Default="Host=$run;Database=postgres;Username=ef" \
-   ASPNETCORE_URLS=http://127.0.0.1:0 dotnet bin/Debug/net8.0/EduFlow.Api.dll
+   ASPNETCORE_URLS=http://127.0.0.1:0 dotnet bin/Debug/net10.0/EduFlow.Api.dll
 ) >"$run/api.log" 2>&1 & api=$!
 
 for i in {1..60}; do
