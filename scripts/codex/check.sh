@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  set -E
+  trap 'echo "::error file=${BASH_SOURCE[0]},line=$LINENO::Check failed (exit $?)" >&2' ERR
+fi
 source "$(dirname "${BASH_SOURCE[0]}")/setup.sh"
 export TZ=UTC PYTHONDONTWRITEBYTECODE=1
 echo "Testing working tree at $(git rev-parse HEAD)"
