@@ -145,7 +145,7 @@ public sealed class AccountsController(AccountService accounts, AccountSessions 
         return AccountSecret.IsValid(browser) ? AccountSecret.Hash(browser!) : null;
     }
 
-    private static bool TryEmail(string input, out string email)
+    internal static bool TryEmail(string input, out string email)
     {
         email = input.Trim();
         return !email.Any(char.IsControl) && MailAddress.TryCreate(email, out var address) &&

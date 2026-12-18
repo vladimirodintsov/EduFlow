@@ -15,9 +15,10 @@
 
 ```mermaid
 erDiagram
-    User ||--o{ Login : authenticates
+    User ||--o{ TelegramLogin : authenticates
     User ||--o{ Session : opens
-    User o|--o{ Challenge : verifies
+    User ||--o{ AccountChallenge : verifies
+    User o|--o{ CredentialChallenge : verifies
     Tenant ||--o{ TenantMember : includes
     User ||--o{ TenantMember : joins
     TenantMember o|--o{ Session : selects
@@ -63,16 +64,17 @@ erDiagram
 |Сущность|Область и данные|Индексы и инварианты|Жизненный цикл|
 |---|---|---|---|
 |User|G, учётная запись Identity, NormalizedEmail?, EmailConfirmed, PasswordHash?, SecurityStamp, State, lockout|U непустой NormalizedEmail, активному нужен подтверждённый способ|Блокировать, обезличивать после проверки оснований|
-|Login|G, внешний вход UserId→User, Provider, Subject, PrivateChatId?|U Provider+Subject, U UserId+Provider, Telegram Subject = неизменяемый user id|Отвязать после повторной проверки, удалить идентификатор после отзыва|
+|TelegramLogin|G, веб-вход UserId→User, Issuer, Subject|U Issuer+Subject, U UserId. Subject — непрозрачная строка OIDC с точным сравнением|Удалить запись после повторной проверки. Её ID связывает доказательство восстановления с конкретной привязкой|
 |Session|G, UserId→User, TokenHash, ActiveTenantId? и MemberId?→TenantMember, LastSeen, Expires, RevokedAt?|U TokenHash, I UserId+Expires, выбранное членство того же User через тройной FK, оба поля вместе|Отзыв, очистка истёкших|
-|Challenge|G, UserId?→User, SessionId?→Session, Purpose, Hash, BrowserHash, Target?, Expires, UsedAt?|U Hash, I Expires, для привязки нужны пользователь и сессия|Атомарно погасить, очистить после TTL|
+|AccountChallenge|G, UserId→User, Purpose, TokenHash, BrowserHash, ExpiresAt, UsedAt?|U TokenHash, I ExpiresAt. Подтверждение Email при регистрации и сброс пароля A4|Атомарно погасить, очистить после TTL|
+|CredentialChallenge|G, UserId?→User, SessionId?→AccountSession, Purpose, TokenHash, BrowserHash, IssuedAt, ExpiresAt, UsedAt?, Target?, LoginId?, ProtectedVerifier?, NonceHash?|U TokenHash, I ExpiresAt. Для привязки нужны User и сессия. Для Telegram recovery проверяется сохранённый LoginId|Условное погашение. Verifier защищён Data Protection и вместе с хешем nonce стирается при погашении state. Истёкшие записи очищает AccountCleanup|
 |Tenant|G, корень пространства, Name, CurrencyCode, Zone, CutoffHours, LateFeeMode, NoShowPct, RequestTTL, State|I State, зона IANA, порог ≥0 (по умолчанию 24 ч), TTL >0 (2 ч по умолчанию)|Закрыть с отзывом прав, сохранить историю|
 |TenantMember|T, UserId→User, Role, State|Глобальный I UserId, U UserId, U Id+UserId, частичный U TenantId для активного Owner, в MVP также для любого активного участника|Отзывать без удаления, активировать Tenant только с владельцем|
 |Student|T, карточка, Name, Contact?, LegalStatus, BasisVersion?, EvidenceRef?, CheckedAt?, Price, CutoffOverride?, FeeOverride?, ArchivedAt?|I ArchivedAt+Name, Price ≥0, порог ≥0|Архив после разрешения будущих записей, сохранить расчёты|
 |StudentAccess|T, StudentId→Student, UserId→User, Kind, VerifiedAt, RevokedAt?|Глобальный I UserId для выбора пространства, U активная пара StudentId+UserId, частичные U StudentId и U UserId для активного Self|Отзыв связи без удаления карточки. Guardian зарезервирован и запрещён в MVP|
 |Invitation|T, StudentId→Student, IssuerId→TenantMember, Hash, Expires, UsedBy?→User, UsedAt?, RevokedAt?|Глобальный U Hash, I StudentId+Expires, одно погашение|Аннулировать при перевыпуске, очистить секрет по сроку|
 
-Identity использует адаптированные User и Login, роли пространства хранятся в TenantMember. Стандартные дополнительные таблицы Identity при выборе стандартного store проверить отдельно в snapshot. Пароли никогда не хранятся открыто.
+Identity использует адаптированный User, роли пространства хранятся в TenantMember. Стандартные дополнительные таблицы Identity при выборе стандартного store проверить отдельно в snapshot. Пароли никогда не хранятся открыто.
 
 |Сущность|Область и данные|Индексы и инварианты|Жизненный цикл|
 |---|---|---|---|
@@ -176,3 +178,5 @@ DatabaseChecks в check.sh проверяет отдельные чистую, �
 AccountChallenges хранит хеш секрета, хеш браузера, цель, срок и время погашения. Условный UPDATE погашает доказательство в транзакции с подтверждением Email или сменой пароля. AccountSessions хранит хеш cookie, снимок SecurityStamp, User-Agent, время входа, последнего обращения, истечения и отзыва. AccountAudits фиксирует события с UUID аккаунта и без секретов. Просроченные Challenge, сессии и зависшие регистрации периодически удаляются. Существующие связи защищены FK RESTRICT.
 
 Tenant.ProvisionedForUserId уникален для непустых значений и фиксирует результат первого выбора роли преподавателя. Транзакция блокирует User, записывает Tenant в Draft и активного Owner, переводит Tenant в Active и ротирует текущую сессию.
+
+A5 добавляет миграцию `TelegramOidcCredentials` после `AccountsIdentity`. Записи User, Email и действующие сессии A4 сохраняются. Глобальные уникальные индексы защищают Telegram OIDC и нормализованный Email. Изменения способов и восстановление сериализуются блокировкой User. Успешное изменение, новый security stamp, отзыв сессий и аудит фиксируются одной транзакцией. Адреса для ожидающих уведомлений хранятся в `AccountAudits.PendingNoticeEmail` до отправки или истечения срока доставки.

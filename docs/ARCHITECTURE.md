@@ -32,6 +32,24 @@ Docker Compose сохраняет Vue 3/Vite/Pinia, ASP.NET Core, PostgreSQL и 
 - POST `/api/v1/workspaces/become-teacher` принимает `name`, создаёт Tenant с Owner и возвращает `tenantId`. Повтор возвращает UUID того же пространства. GET `/api/v1/me` показывает активные членства. Выбор активного членства и TenantContext относятся к A6.
 - HTTPS origin задаётся в `Accounts__PublicOrigin`. Для SMTP с STARTTLS используются `Accounts__Smtp__Host`, `Accounts__Smtp__From`, опциональные `Accounts__Smtp__Port` (587 по умолчанию), `Accounts__Smtp__User` и `Accounts__Smtp__Password`. Транспорт подменяется через `IAccountMail`. Очередь запросов ограничена и хранится в памяти процесса. После перезапуска или сбоя SMTP письмо запрашивается заново. Браузерные формы запланированы в A7. A4 проверяется в закрытом Development-стенде с синтетическим профилем.
 
+## API способов входа A5
+
+Запросы ниже используют префикс `/api/v1/auth`. Перед POST клиент получает CSRF-токен и передаёт его с точным Origin. После ротации cookie CSRF запрашивается заново.
+
+|Маршрут|Назначение|
+|---|---|
+|POST `/telegram/start`|Принимает `purpose` со значением `login`, `recovery`, `link` или `reauthenticate`. Возвращает `authorizationUrl`. Для `link` нужна действующая сессия и `freshProof` Email, для `reauthenticate` — действующая сессия. `login` и `recovery` начинаются без активной сессии.|
+|GET и POST `/telegram/callback`|GET служит зарегистрированным redirect. Клиент в том же браузере берёт `code` и `state` из query и передаёт вместе с сохранённой `purpose` в POST. Вход создаёт серверную сессию, остальные цели выдают `proof`. Интеграция этого перехода в Vue относится к A7.|
+|POST `/telegram/recover`|Принимает `proof` восстановления. Отзывает прежние сессии и создаёт новую.|
+|POST `/methods/email/reauthenticate`|Проверяет `password` текущего User и выдаёт `proof` владения Email.|
+|POST `/methods/email/start`|С `email` и Telegram `freshProof` запрашивает письмо. Ответ 202 одинаков для свободного и занятого Email.|
+|POST `/methods/email/confirm`|Принимает `token` из письма, `password` и Telegram `freshProof`.|
+|POST `/methods/telegram/confirm`|Принимает Telegram `proof` цели `link` и Email `freshProof`.|
+|POST `/methods/email/unlink` и `/methods/telegram/unlink`|Принимают `proof` остающегося способа входа.|
+|GET `/methods`|Возвращает наличие Email и Telegram и последние события безопасности текущего User.|
+
+Привязка и отвязка сохраняют User, отзывают все прежние сессии и выпускают новый cookie A4 с прежним абсолютным сроком текущей сессии. API веб-входа через Telegram работает независимо от бота.
+
 ## Один Telegram-бот
 
 1. Один polling consumer. До подтверждения offset передать update в POST /internal/bot/updates. Backend атомарно фиксирует Inbox, команду и ответы Outbox. Дубликат возвращает прежний ack. При сбое сохранить offset до последнего непрерывно обработанного события. Ошибочные события фиксировать как окончательно отклонённые.

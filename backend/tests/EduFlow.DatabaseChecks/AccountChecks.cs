@@ -266,6 +266,8 @@ internal static class AccountChecks
             Channel.CreateUnbounded<(ChallengePurpose, Uri)>();
 
         public bool Available => true;
+        public Task SendSecurityNoticeAsync(string recipient, CancellationToken ct) => Task.CompletedTask;
+
         public async Task SendAsync(string recipient, ChallengePurpose purpose, Uri link, CancellationToken ct)
         {
             Check(string.Equals(recipient, Email, StringComparison.OrdinalIgnoreCase), "recipient");

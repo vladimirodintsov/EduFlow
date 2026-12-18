@@ -12,6 +12,7 @@ public interface IAccountMail
 {
     bool Available { get; }
     Task SendAsync(string recipient, ChallengePurpose purpose, Uri link, CancellationToken ct);
+    Task SendSecurityNoticeAsync(string recipient, CancellationToken ct);
 }
 
 internal sealed class SmtpAccountMail(IConfiguration config) : IAccountMail
@@ -21,20 +22,37 @@ internal sealed class SmtpAccountMail(IConfiguration config) : IAccountMail
 
     public async Task SendAsync(string recipient, ChallengePurpose purpose, Uri link, CancellationToken ct)
     {
+        var subject = purpose switch
+        {
+            ChallengePurpose.ConfirmEmail => "Подтверждение Email",
+            ChallengePurpose.ResetPassword => "Восстановление пароля",
+            ChallengePurpose.LinkEmail => "Привязка Email",
+            _ => throw new ArgumentOutOfRangeException(nameof(purpose))
+        };
+        await SendAsync(recipient, subject,
+            $"Продолжите в браузере, в котором запросили письмо:\n{link.AbsoluteUri}\n\n" +
+            "Если вы не запрашивали письмо, проигнорируйте его.", ct);
+    }
+
+    public Task SendSecurityNoticeAsync(string recipient, CancellationToken ct) =>
+        SendAsync(recipient, "Безопасность аккаунта",
+            "Способ входа в ваш аккаунт EduFlow изменён или выполнено восстановление через Telegram. " +
+            "Проверьте события безопасности в настройках аккаунта.", ct);
+
+    private async Task SendAsync(string recipient, string subject, string text, CancellationToken ct)
+    {
         using var client = new SmtpClient(config["Accounts:Smtp:Host"]!,
             config.GetValue("Accounts:Smtp:Port", 587)) { EnableSsl = true };
         if (config["Accounts:Smtp:User"] is { Length: > 0 } user)
             client.Credentials = new NetworkCredential(user, config["Accounts:Smtp:Password"]);
 
-        var subject = purpose == ChallengePurpose.ConfirmEmail ? "Подтверждение Email" : "Восстановление пароля";
-        using var mail = new MailMessage(config["Accounts:Smtp:From"]!, recipient, $"EduFlow · {subject}",
-            $"Продолжите в браузере, в котором запросили письмо:\n{link.AbsoluteUri}\n\n" +
-            "Если вы не запрашивали письмо, проигнорируйте его.");
+        using var mail = new MailMessage(config["Accounts:Smtp:From"]!, recipient, $"EduFlow · {subject}", text);
         await client.SendMailAsync(mail, ct);
     }
 }
 
-internal sealed record MailRequest(string Email, string BrowserHash, ChallengePurpose Purpose);
+internal sealed record MailRequest(string Email, string BrowserHash, ChallengePurpose Purpose,
+    CredentialContext? Context = null, string? FreshProof = null);
 
 public sealed class AccountMailQueue
 {
@@ -55,14 +73,22 @@ internal sealed class AccountMailWorker(
             {
                 await using var scope = scopes.CreateAsyncScope();
                 var services = scope.ServiceProvider;
-                var accounts = services.GetRequiredService<AccountService>();
-                var message = await accounts.IssueAsync(request.Email, request.BrowserHash, request.Purpose, stoppingToken);
+                var message = request.Purpose == ChallengePurpose.LinkEmail
+                    ? await services.GetRequiredService<AccountCredentials>().IssueEmailAsync(
+                        request.Context!, request.Email, request.FreshProof!, stoppingToken)
+                    : await services.GetRequiredService<AccountService>().IssueAsync(
+                        request.Email, request.BrowserHash, request.Purpose, stoppingToken);
                 if (message is null)
                     continue;
 
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(10));
-                var path = request.Purpose == ChallengePurpose.ConfirmEmail ? "confirm-email" : "reset-password";
+                var path = request.Purpose switch
+                {
+                    ChallengePurpose.ConfirmEmail => "confirm-email",
+                    ChallengePurpose.LinkEmail => "methods/email/confirm",
+                    _ => "reset-password"
+                };
                 var link = new Uri($"{origin.Value}/api/v1/auth/{path}#token={message.Token}");
                 await services.GetRequiredService<IAccountMail>().SendAsync(message.Email, request.Purpose, link, timeout.Token);
             }
@@ -90,7 +116,10 @@ internal sealed class AccountCleanup(
                 var now = clock.GetUtcNow();
                 // Keep expired rows briefly so their issuance still counts against the mail limit.
                 await db.AccountChallenges.Where(c => c.ExpiresAt < now.AddHours(-1)).ExecuteDeleteAsync(stoppingToken);
-                await db.AccountSessions.Where(s => s.ExpiresAt <= now).ExecuteDeleteAsync(stoppingToken);
+                await db.CredentialChallenges.Where(c => c.ExpiresAt < now.AddHours(-1)).ExecuteDeleteAsync(stoppingToken);
+                await db.AccountSessions.Where(s => s.ExpiresAt <= now &&
+                        !db.CredentialChallenges.Any(c => c.SessionId == s.Id))
+                    .ExecuteDeleteAsync(stoppingToken);
                 var cutoff = now.UtcDateTime.AddDays(-2);
                 await db.Users.Where(u => u.State == AccountState.Pending && u.NormalizedEmail != null &&
                         !u.EmailConfirmed && u.PasswordHash == null && EF.Property<DateTime>(u, "CreatedAt") < cutoff &&

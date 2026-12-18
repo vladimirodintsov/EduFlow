@@ -14,6 +14,8 @@ public sealed class AccountService(
     public async Task<IssuedChallenge?> IssueAsync(
         string email, string browserHash, ChallengePurpose purpose, CancellationToken ct)
     {
+        if (purpose is not (ChallengePurpose.ConfirmEmail or ChallengePurpose.ResetPassword))
+            throw new ArgumentOutOfRangeException(nameof(purpose));
         var normalized = users.NormalizeEmail(email)!;
         if (normalized.Length > 254)
             return null;
@@ -55,6 +57,8 @@ public sealed class AccountService(
     public async Task<bool> CompleteAsync(
         string token, string browserHash, string password, ChallengePurpose purpose, CancellationToken ct)
     {
+        if (purpose is not (ChallengePurpose.ConfirmEmail or ChallengePurpose.ResetPassword))
+            throw new ArgumentOutOfRangeException(nameof(purpose));
         if (!AccountSecret.IsValid(token))
             return false;
 
@@ -134,12 +138,7 @@ public sealed class AccountService(
             throw new InvalidOperationException("Could not reset account lockout.");
 
         // A browser switching accounts must also lose its old session.
-        if (AccountSecret.IsValid(previousToken))
-        {
-            var hash = AccountSecret.Hash(previousToken!);
-            await db.AccountSessions.Where(s => s.TokenHash == hash && s.RevokedAt == null)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.RevokedAt, now), ct);
-        }
+        await sessions.RevokeTokenAsync(previousToken, now, ct);
         var token = sessions.Create(user, device, now);
         sessions.Audit(user.Id, "login.succeeded", now);
         await db.SaveChangesAsync(ct);
@@ -174,5 +173,6 @@ public static class AccountSecret
 {
     public static string Generate() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
     public static bool IsValid(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigit);
+    public static string HashText(string value) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
     public static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Convert.FromHexString(value)));
 }

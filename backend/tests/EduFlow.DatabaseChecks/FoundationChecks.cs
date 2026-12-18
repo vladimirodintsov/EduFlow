@@ -63,6 +63,8 @@ internal static class FoundationChecks
                 WHERE c.connamespace='public'::regnamespace AND c.contype='f'
                   AND (c.confdeltype <> 'r' OR NOT c.convalidated OR
                     (c.confrelid NOT IN ('"Tenants"'::regclass,'"Users"'::regclass)
+                     AND NOT (c.conrelid = '"CredentialChallenges"'::regclass AND c.confrelid = '"AccountSessions"'::regclass
+                         AND pg_get_constraintdef(c.oid) = 'FOREIGN KEY ("SessionId") REFERENCES "AccountSessions"("Id") ON DELETE RESTRICT')
                      AND (array_length(c.conkey,1) < 2 OR
                         pg_get_constraintdef(c.oid) NOT LIKE 'FOREIGN KEY ("TenantId",%("TenantId",%'))))
             """, connection);

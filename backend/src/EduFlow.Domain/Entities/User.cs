@@ -1,7 +1,7 @@
 namespace EduFlow.Domain.Entities;
 
 public enum AccountState { Pending, Active, Blocked }
-public enum ChallengePurpose { ConfirmEmail, ResetPassword }
+public enum ChallengePurpose { ConfirmEmail, ResetPassword, LinkEmail }
 
 public class User
 {
@@ -46,4 +46,6 @@ public class AccountAudit
     public Guid UserId { get; set; }
     public DateTimeOffset OccurredAt { get; set; }
     public required string Action { get; set; }
+    public string? PendingNoticeEmail { get; set; }
+    public DateTimeOffset? NoticeRetryAt { get; set; }
 }
