@@ -428,6 +428,21 @@ internal sealed class TenantChecks(NpgsqlConnection admin)
             await attemptedBypass.RollbackAsync();
         }
 
+        // This documents the trust boundary of the policy under arbitrary SQL as runtime.
+        await using (var substitutedScope = await runtime.BeginTransactionAsync())
+        {
+            var foreignStudent = $"""SELECT count(*) = 1 FROM "Students" WHERE "Id" = '{b.Student}'""";
+            await SetScope(runtime, substitutedScope, a.Tenant);
+            await SqlIs(runtime, $"""SELECT NOT ({foreignStudent})""",
+                "tenant B is hidden under tenant A context", substitutedScope);
+            await SetScope(runtime, substitutedScope, b.Tenant);
+            await SqlIs(runtime, foreignStudent,
+                "runtime can read tenant B after changing app.tenant_id directly", substitutedScope);
+            await substitutedScope.RollbackAsync();
+        }
+        await SqlIs(runtime, """SELECT count(*) = 0 FROM "Students" """,
+            "substituted context clears after rollback");
+
         await using (var committed = await runtime.BeginTransactionAsync())
         {
             await SetScope(runtime, committed, b.Tenant);
