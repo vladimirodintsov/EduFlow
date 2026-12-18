@@ -19,8 +19,8 @@ pip работает без кэша, NuGet и venv находятся внут�
    requirements.txt, выполняет npm ci по отслеживаемому package-lock.json и dotnet restore.
 2. Выполняются сборка решения, unit-тесты, pip check, импорт main и создание
    диспетчера с фиктивным токеном без подключения к Telegram, production-сборка Vue и ESLint.
-3. Для каждого прогона создаётся новый кластер PostgreSQL с отдельной БД postgres
-   внутри него. Доступ только через приватный Unix-сокет. API слушает случайный
+3. Для каждого прогона создаётся новый кластер PostgreSQL с БД eduflow_a2 и legacy
+   внутри него. scripts/codex/migrations.sh проверяет snapshot, отказ на legacy, права runtime, историю и повторный запуск с запретом DDL. Доступ только через приватный Unix-сокет. API слушает случайный
    порт loopback, Vite — 127.0.0.1:15173. Ключи API генерируются на время проверки
    и маскируются в Actions. После проверки готовности запускается scripts/smoke_test.py.
 4. При выходе, ошибке, INT или TERM скрипт останавливает Vite, API и PostgreSQL.

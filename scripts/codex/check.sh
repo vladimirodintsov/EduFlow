@@ -34,6 +34,7 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 initdb -D "$run/db" -U ef --auth-local=trust --auth-host=reject --locale=C -E UTF8 >"$run/init.log"
 pg_ctl -D "$run/db" -l "$run/postgres.log" -o "-h '' -k '$run'" -w start
+bash scripts/codex/migrations.sh "$run"
 admin_token=$(openssl rand -hex 24)
 bot_token=$(openssl rand -hex 24)
 if [[ ${GITHUB_ACTIONS:-} == true ]]; then
@@ -42,7 +43,7 @@ fi
 (cd backend/src/EduFlow.Api
  exec env -i PATH="$PATH" HOME="$HOME" DOTNET_ROOT="$DOTNET_ROOT" TZ=UTC \
    App__AdminToken="$admin_token" App__BotToken="$bot_token" \
-   ConnectionStrings__Default="Host=$run;Database=postgres;Username=ef" \
+   ConnectionStrings__Default="Host=$run;Database=eduflow_a2;Username=eduflow_runtime" \
    ASPNETCORE_URLS=http://127.0.0.1:0 dotnet bin/Debug/net10.0/EduFlow.Api.dll
 ) >"$run/api.log" 2>&1 & api=$!
 

@@ -115,3 +115,31 @@ A2 создаёт начальную миграцию и snapshot на пуст�
 Tenant.CurrencyCode обязателен, фиксируется при создании, в бете CHECK на RUB. LedgerEntry(TenantId, CurrencyCode) ссылается на UNIQUE Tenant(Id, CurrencyCode). Цены и операции хранятся целыми минимальными единицами валюты пространства, в бете копейками. Для будущих пространств возможно расширить список ISO 4217 и масштаб единицы. Смена валюты, конвертация и смешанные расчёты исключены.
 
 LedgerEntry(TenantId, LessonId, TeacherId, StudentId) → UNIQUE Lesson(TenantId, Id, MemberId, StudentId). Payment положителен без урока, исходное списание отрицательно и требует урока соответствующего терминального статуса. При commit проверять сумму по снимку и ровно одно исходное списание при ненулевой плате, ноль строк при бесплатном исходе. Уникальность по LessonId общая для трёх типов списания. Ссылки сторно и замены взаимоисключающие, включают TenantId, TeacherId и StudentId с соответствующим UNIQUE цели. Под блокировкой оригинала проверять тот же урок (включая NULL), класс, точное отрицание суммы для сторно и единственную замену по сторно. Запретить циклы и сторно сторно. Исправление неверного ученика создаёт независимый платёж после сторно.
+
+## Миграции EF Core в A2
+
+[Подготовка новой БД](../README.md#быстрый-старт-локально-без-docker) выполняется администратором.
+scripts/db/bootstrap.sql создаёт независимые роли и схему ef. Для каждого окружения
+нужны собственные пароли. В Compose используются только локальные тестовые значения.
+
+После изменения модели выполните из корня с SDK 10, заменив AddExample именем изменения.
+
+```bash
+dotnet tool restore
+dotnet ef migrations add AddExample -p backend/src/EduFlow.Infrastructure -o Persistence/Migrations
+dotnet ef migrations has-pending-model-changes -p backend/src/EduFlow.Infrastructure
+```
+
+Фабрика DatabaseOptions использует те же настройки Npgsql и времени, что и API.
+Проверьте Up, Down и snapshot в backend/src/EduFlow.Infrastructure/Persistence/Migrations.
+Сохраните их в одном коммите. Не редактируйте применённые миграции.
+
+Передайте только процессу migrator переменную ConnectionStrings__Migrator с ролью
+eduflow_migrator и выполните `dotnet run --project backend/src/EduFlow.Migrator`.
+Процесс берёт блокировку PostgreSQL, проверяет последовательность версий в
+ef."__EFMigrationsHistory" и применяет недостающие миграции. При отказе на непустой
+БД без истории проверьте адрес и выделите новую пустую БД. Не исправляйте историю вручную.
+
+API получает ConnectionStrings__Default с ролью eduflow_runtime. Она читает историю,
+выполняет CRUD в public и не имеет прав создания объектов. API сверяет версии при старте.
+Проверка версий не обнаруживает произвольные ручные изменения объектов PostgreSQL.

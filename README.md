@@ -52,11 +52,21 @@ Vue frontend  →  EduFlow.Api (C#)  →  PostgreSQL
 ## Быстрый старт (локально, без Docker)
 
 **Backend**
+
+Нужны .NET SDK 10 и отдельный чистый локальный кластер PostgreSQL 16.
+Выполните из корня с настроенным административным доступом для createdb и psql.
+Пароли из local-passwords.sql предназначены только для локальной разработки.
+
 ```bash
-cd backend
-dotnet restore
-dotnet run --project src/EduFlow.Api
+createdb eduflow_a2
+psql -X -v ON_ERROR_STOP=1 -d eduflow_a2 -f scripts/db/bootstrap.sql -f scripts/db/local-passwords.sql
+dotnet tool restore
+ConnectionStrings__Migrator='Host=localhost;Database=eduflow_a2;Username=eduflow_migrator;Password=local-migrator' \
+  dotnet run --project backend/src/EduFlow.Migrator
+ASPNETCORE_ENVIRONMENT=Development dotnet run --no-launch-profile --project backend/src/EduFlow.Api
 ```
+
+Первые две команды выполняются один раз. [Работа с миграциями](docs/DATABASE.md#миграции-ef-core-в-a2).
 
 **Telegram-бот (Python)**
 ```bash
@@ -77,18 +87,11 @@ npm run dev
 ## Через Docker Compose
 
 ```bash
-cp .env.example .env    # вписать TELEGRAM_BOT_TOKEN
+# Задайте TELEGRAM_BOT_TOKEN в .env для запуска бота
 docker compose up --build
 ```
 
-- API: http://localhost:5000/swagger
-- Frontend: http://localhost:5173
-- Postgres: localhost:5432 (eduflow / changeme)
-
-## Что нужно доделать перед первым `git push`
-
-1. `cd backend && dotnet new sln -n EduFlow` заново, затем `dotnet sln add src/**/*.csproj tests/**/*.csproj` — заглушка `.sln` в репо не содержит реальных GUID проектов.
-2. `dotnet ef migrations add Initial --project src/EduFlow.Infrastructure --startup-project src/EduFlow.Api` — накатить первую миграцию под `User`.
-3. Добавить `Dockerfile` в `EduFlow.Api/` (у `telegram-bot/` он уже есть).
-4. На стороне API сделать реальный эндпоинт `POST /api/users/link-telegram`, который дёргает бот из `api_client.py` (сейчас это просто пример вызова).
-5. Поменять `changeme` пароли перед деплоем.
+PostgreSQL использует отдельный том eduflow_a2_pgdata и БД eduflow_a2.
+Старый том eduflow_pgdata оставьте отключённым. Не выполняйте down -v.
+После готовности PostgreSQL запускается migrator. API стартует после его успешного выхода.
+Локальные адреса API и frontend — http://localhost:5000 и http://localhost:5173.

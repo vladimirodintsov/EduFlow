@@ -59,5 +59,6 @@ fi
    npm ci --no-audit
    echo "$key" >node_modules/.codex-key
  fi)
+dotnet tool restore 9>&-
 dotnet restore backend/EduFlow.sln 9>&-
 echo 'EduFlow setup complete'

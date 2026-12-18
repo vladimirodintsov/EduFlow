@@ -2,8 +2,6 @@ using EduFlow.Application.Interfaces;
 using EduFlow.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
-AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
-
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
@@ -12,9 +10,9 @@ builder.Services.AddSwaggerGen();
 
 var conn = builder.Configuration.GetConnectionString("Default");
 if (string.IsNullOrWhiteSpace(conn))
-    conn = "Host=localhost;Port=5432;Database=eduflow;Username=eduflow;Password=changeme";
+    throw new InvalidOperationException("Set ConnectionStrings__Default for the runtime role.");
 
-builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(conn));
+builder.Services.AddDbContext<AppDbContext>(o => DatabaseOptions.Configure(o, conn));
 
 // MVP: CoreService работает с абстрактным DbContext, чтобы Application не зависел от Infrastructure
 builder.Services.AddScoped<DbContext>(sp => sp.GetRequiredService<AppDbContext>());
@@ -37,12 +35,12 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// MVP-схема: создаём БД автоматически (в проде перейти на EF-миграции)
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    if (app.Configuration.GetValue("App:AutoMigrateDb", true))
-        db.Database.EnsureCreated();
+    var expected = db.Database.GetMigrations().ToArray();
+    if (expected.Length == 0 || !expected.SequenceEqual(await db.Database.GetAppliedMigrationsAsync()))
+        throw new InvalidOperationException("Missing or incompatible database schema. Check the release and run EduFlow.Migrator.");
 }
 
 if (app.Environment.IsDevelopment())
