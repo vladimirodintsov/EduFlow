@@ -5,4 +5,5 @@ public record AppSettings(
     string TutorName = "Репетитор",
     string BotUsername = "eduflow_bot",
     string AdminToken = "change-me-admin",
-    string? BotToken = null);
+    string? BotToken = null,
+    Guid? SyntheticTutorId = null);

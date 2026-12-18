@@ -36,7 +36,17 @@ if (applied.Length == 0)
 }
 
 if (applied.Length < migrations.Length)
-    await db.Database.MigrateAsync();
+{
+    try
+    {
+        await db.Database.MigrateAsync();
+    }
+    catch (Npgsql.PostgresException ex) when (ex.SqlState == "EA301")
+    {
+        Console.Error.WriteLine(ex.MessageText);
+        return 3;
+    }
+}
 else
     Console.WriteLine("Schema is current.");
 return 0;

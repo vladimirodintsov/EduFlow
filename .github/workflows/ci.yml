@@ -53,6 +53,7 @@ jobs:
           grep -E "^Microsoft[.]AspNetCore[.]App 10\." "$RUNNER_TEMP/check.log"
           # Prevent a green run if test discovery silently loses coverage.
           grep -Eq '^Passed! +.*Failed: +0, +Passed: +[1-9][0-9]*, +Skipped: +0,' "$RUNNER_TEMP/check.log"
+          grep -F "A3 upgrade, synthetic profiles, FK, membership and archive checks passed." "$RUNNER_TEMP/check.log"
           grep -Eq '^RESULT: PASS=([5-9][0-9]|[1-9][0-9]{2,}) FAIL=0$' "$RUNNER_TEMP/check.log"
 
       - name: Check tracked files

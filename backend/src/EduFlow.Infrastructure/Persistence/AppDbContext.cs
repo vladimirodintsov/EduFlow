@@ -13,41 +13,119 @@ public class AppDbContext : DbContext
     public DbSet<Lesson> Lessons => Set<Lesson>();
     public DbSet<InviteLink> InviteLinks => Set<InviteLink>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    public DbSet<User> Users => Set<User>();
+    public DbSet<Tenant> Tenants => Set<Tenant>();
+    public DbSet<TenantMember> TenantMembers => Set<TenantMember>();
+
+    protected override void OnModelCreating(ModelBuilder model)
     {
-        modelBuilder.Entity<Tutor>(e =>
+        void Scoped<T>() where T : class, ITenantRecord
         {
-            e.HasKey(t => t.Id);
-            e.Property(t => t.DefaultCancelCutoffHours).HasDefaultValue(24);
+            var e = model.Entity<T>();
+            e.HasAlternateKey(x => new { x.TenantId, x.Id });
+            e.HasOne<Tenant>(typeof(T) == typeof(TenantMember) ? nameof(TenantMember.Tenant) : null)
+                .WithMany().HasForeignKey(x => x.TenantId);
+        }
+
+        Scoped<TenantMember>();
+        Scoped<Tutor>();
+        Scoped<Student>();
+        Scoped<ScheduleTemplate>();
+        Scoped<Lesson>();
+        Scoped<InviteLink>();
+
+        model.Entity<Tenant>(e =>
+        {
+            e.Property(t => t.State).HasConversion<string>();
+            e.HasIndex(t => t.State);
+            e.Property(t => t.CurrencyCode).HasDefaultValue("RUB");
+            e.Property(t => t.Zone).HasDefaultValue("Etc/UTC");
+            e.Property(t => t.CutoffHours).HasDefaultValue(24).ValueGeneratedNever();
+            e.Property(t => t.RequestTTL).HasDefaultValue(TimeSpan.FromHours(2)).ValueGeneratedNever();
+            e.Property(t => t.LateFeeMode).HasDefaultValue(0);
+            e.Property(t => t.NoShowPct).HasDefaultValue(0);
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_Tenant_State", "\"State\" IN ('Draft','Active','Closed')");
+                t.HasCheckConstraint("CK_Tenant_Name", "btrim(\"Name\") <> ''");
+                t.HasCheckConstraint("CK_Tenant_Currency", "\"CurrencyCode\" = 'RUB'");
+                t.HasCheckConstraint("CK_Tenant_Cutoff", "\"CutoffHours\" >= 0");
+                t.HasCheckConstraint("CK_Tenant_Fee", "\"LateFeeMode\" IN (0,100)");
+                t.HasCheckConstraint("CK_Tenant_NoShow", "\"NoShowPct\" BETWEEN 0 AND 100");
+                t.HasCheckConstraint("CK_Tenant_TTL", "\"RequestTTL\" BETWEEN interval '15 minutes' AND interval '24 hours'");
+            });
         });
 
-        modelBuilder.Entity<Student>(e =>
+        model.Entity<TenantMember>(e =>
         {
-            e.HasKey(s => s.Id);
-            e.HasIndex(s => s.TelegramChatId);
-            e.HasOne(s => s.Tutor).WithMany().HasForeignKey(s => s.TutorId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(m => m.Role).HasConversion<string>();
+            e.Property(m => m.State).HasConversion<string>();
+            e.HasIndex(m => new { m.TenantId, m.UserId }).IsUnique();
+            e.HasIndex(m => new { m.TenantId, m.Id, m.UserId }).IsUnique();
+            e.HasIndex(m => m.TenantId, "UX_ActiveOwner").IsUnique()
+                .HasFilter("\"State\" = 'Active' AND \"Role\" = 'Owner'");
+            e.HasIndex(m => m.TenantId, "UX_ActiveMember").IsUnique()
+                .HasFilter("\"State\" = 'Active'");
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("CK_Member_State", "\"State\" IN ('Active','Revoked')");
+                t.HasCheckConstraint("CK_Member_Role", "\"Role\" IN ('Owner','Teacher')");
+            });
+        });
+
+        model.Entity<Tutor>().HasOne(t => t.Member).WithOne()
+            .HasForeignKey<Tutor>(t => new { t.TenantId, t.Id })
+            .HasPrincipalKey<TenantMember>(m => new { m.TenantId, m.Id });
+
+        model.Entity<Student>(e =>
+        {
+            e.HasIndex(s => new { s.TenantId, s.TelegramChatId });
+            e.HasIndex(s => new { s.TenantId, s.ArchivedAt, s.Name });
+            e.HasOne(s => s.Tutor).WithMany().HasForeignKey(s => new { s.TenantId, s.TutorId })
+                .HasPrincipalKey(t => new { t.TenantId, t.Id });
             e.Property(s => s.LessonPrice).HasPrecision(10, 2);
+            e.ToTable(t => t.HasCheckConstraint("CK_Student_Terms", "\"LessonPrice\" >= 0 AND \"CancelCutoffHours\" >= 0"));
         });
 
-        modelBuilder.Entity<ScheduleTemplate>(e =>
+        model.Entity<ScheduleTemplate>(e =>
         {
-            e.HasKey(t => t.Id);
-            e.HasOne(t => t.Tutor).WithMany().HasForeignKey(t => t.TutorId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => new { s.TenantId, s.TutorId, s.DayOfWeek });
+            e.HasOne(s => s.Tutor).WithMany().HasForeignKey(s => new { s.TenantId, s.TutorId })
+                .HasPrincipalKey(t => new { t.TenantId, t.Id });
+            e.ToTable(t => t.HasCheckConstraint("CK_Template_Time", "\"DayOfWeek\" BETWEEN 0 AND 6 AND \"DurationMinutes\" > 0"));
         });
 
-        modelBuilder.Entity<Lesson>(e =>
+        model.Entity<Lesson>(e =>
         {
-            e.HasKey(l => l.Id);
-            e.HasIndex(l => new { l.TutorId, l.Date });
-            e.HasOne(l => l.Student).WithMany().HasForeignKey(l => l.StudentId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne(l => l.Tutor).WithMany().HasForeignKey(l => l.TutorId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(l => new { l.TenantId, l.TutorId, l.Date });
+            e.HasIndex(l => new { l.TenantId, l.StudentId, l.Status });
+            e.HasOne(l => l.Student).WithMany().HasForeignKey(l => new { l.TenantId, l.StudentId })
+                .HasPrincipalKey(s => new { s.TenantId, s.Id });
+            e.HasOne(l => l.Tutor).WithMany().HasForeignKey(l => new { l.TenantId, l.TutorId })
+                .HasPrincipalKey(t => new { t.TenantId, t.Id });
+            e.HasOne<ScheduleTemplate>().WithMany().HasForeignKey(l => new { l.TenantId, l.TemplateId })
+                .HasPrincipalKey(t => new { t.TenantId, t.Id });
+            e.ToTable(t => t.HasCheckConstraint("CK_Lesson_Values",
+                "\"DurationMinutes\" > 0 AND \"Status\" BETWEEN 0 AND 4 AND \"Recurrence\" IN (0,1)"));
         });
 
-        modelBuilder.Entity<InviteLink>(e =>
+        model.Entity<InviteLink>(e =>
         {
-            e.HasKey(i => i.Id);
-            e.HasIndex(i => i.Code);
-            e.HasOne(i => i.Student).WithMany().HasForeignKey(i => i.StudentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(i => i.Code).IsUnique();
+            e.HasOne(i => i.Student).WithMany().HasForeignKey(i => new { i.TenantId, i.StudentId })
+                .HasPrincipalKey(s => new { s.TenantId, s.Id });
+            e.HasOne<Tutor>().WithMany().HasForeignKey(i => new { i.TenantId, i.TutorId })
+                .HasPrincipalKey(t => new { t.TenantId, t.Id });
         });
+
+        foreach (var entity in model.Model.GetEntityTypes())
+        {
+            foreach (var fk in entity.GetForeignKeys())
+                fk.DeleteBehavior = DeleteBehavior.Restrict;
+
+            var e = model.Entity(entity.ClrType);
+            e.Property<DateTime>("CreatedAt").HasColumnType("timestamp with time zone").HasDefaultValueSql("now()");
+            e.Property<long>("Version").IsRowVersion().HasDefaultValue(1L);
+        }
     }
 }

@@ -7,7 +7,8 @@ namespace EduFlow.Application.Interfaces;
 /// <summary>Вся бизнес-логика MVP в одном сервисе (сознательно просто).</summary>
 public interface ICoreService
 {
-    Task<Tutor> GetOrCreateTutorAsync();
+    Task<Tutor> GetTutorAsync();
+    Task SetCutoffAsync(int hours);
 
     // Students
     Task<List<StudentDto>> ListStudentsAsync();

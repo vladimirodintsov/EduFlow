@@ -8,7 +8,6 @@ public sealed class DatabaseOptions : IDesignTimeDbContextFactory<AppDbContext>
 {
     public static void Configure(DbContextOptionsBuilder options, string connection)
     {
-        AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
         var settings = new NpgsqlConnectionStringBuilder(connection) { SearchPath = "public" };
         options.UseNpgsql(settings.ConnectionString, pg =>
             pg.MigrationsHistoryTable("__EFMigrationsHistory", "ef"));

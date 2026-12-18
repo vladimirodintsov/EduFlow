@@ -121,15 +121,15 @@ public class AdminController : ControllerBase
     [HttpGet("settings")]
     public async Task<IActionResult> Settings()
     {
-        var t = await _core.GetOrCreateTutorAsync();
-        return Ok(new { t.Name, t.DefaultCancelCutoffHours, tutorLinked = t.TelegramChatId.HasValue });
+        var t = await _core.GetTutorAsync();
+        return Ok(new { t.Name, DefaultCancelCutoffHours = t.Member.Tenant.CutoffHours, tutorLinked = t.TelegramChatId.HasValue });
     }
 
     [HttpPut("settings/cancel-rule")]
     public async Task<IActionResult> SetCancelRule([FromQuery] int hours)
     {
-        var t = await _core.GetOrCreateTutorAsync();
-        t.DefaultCancelCutoffHours = Math.Max(1, hours);
-        return Ok(new { hours = t.DefaultCancelCutoffHours });
+        if (hours < 0) return BadRequest();
+        await _core.SetCutoffAsync(hours);
+        return Ok(new { hours });
     }
 }

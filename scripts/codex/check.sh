@@ -42,6 +42,7 @@ if [[ ${GITHUB_ACTIONS:-} == true ]]; then
 fi
 (cd backend/src/EduFlow.Api
  exec env -i PATH="$PATH" HOME="$HOME" DOTNET_ROOT="$DOTNET_ROOT" TZ=UTC \
+   ASPNETCORE_ENVIRONMENT=Development App__SyntheticTutorId="$(cat /proc/sys/kernel/random/uuid)" \
    App__AdminToken="$admin_token" App__BotToken="$bot_token" \
    ConnectionStrings__Default="Host=$run;Database=eduflow_a2;Username=eduflow_runtime" \
    ASPNETCORE_URLS=http://127.0.0.1:0 dotnet bin/Debug/net10.0/EduFlow.Api.dll

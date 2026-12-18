@@ -63,10 +63,12 @@ psql -X -v ON_ERROR_STOP=1 -d eduflow_a2 -f scripts/db/bootstrap.sql -f scripts/
 dotnet tool restore
 ConnectionStrings__Migrator='Host=localhost;Database=eduflow_a2;Username=eduflow_migrator;Password=local-migrator' \
   dotnet run --project backend/src/EduFlow.Migrator
+export App__SyntheticTutorId="$(uuidgen)"
 ASPNETCORE_ENVIRONMENT=Development dotnet run --no-launch-profile --project backend/src/EduFlow.Api
 ```
 
 Первые две команды выполняются один раз. [Работа с миграциями](docs/DATABASE.md#миграции-ef-core-в-a2).
+Для повторных запусков сохраните тот же App__SyntheticTutorId. Новый UUID создаёт отдельный синтетический профиль в Development. До A6 используйте только тестовые данные.
 
 **Telegram-бот (Python)**
 ```bash
