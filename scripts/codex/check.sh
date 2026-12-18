@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  set -E
+  trap 'echo "::error file=${BASH_SOURCE[0]},line=$LINENO::Check failed (exit $?)" >&2' ERR
+fi
 source "$(dirname "${BASH_SOURCE[0]}")/setup.sh"
 export TZ=UTC PYTHONDONTWRITEBYTECODE=1
 echo "Testing working tree at $(git rev-parse HEAD)"
@@ -32,6 +36,9 @@ initdb -D "$run/db" -U ef --auth-local=trust --auth-host=reject --locale=C -E UT
 pg_ctl -D "$run/db" -l "$run/postgres.log" -o "-h '' -k '$run'" -w start
 admin_token=$(openssl rand -hex 24)
 bot_token=$(openssl rand -hex 24)
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  printf "::add-mask::%s\n" "$admin_token" "$bot_token" >&2
+fi
 (cd backend/src/EduFlow.Api
  exec env -i PATH="$PATH" HOME="$HOME" DOTNET_ROOT="$DOTNET_ROOT" TZ=UTC \
    App__AdminToken="$admin_token" App__BotToken="$bot_token" \
@@ -48,7 +55,8 @@ done
 [[ -n $url ]] || { echo 'API startup timeout' >&2; exit 1; }
 curl --noproxy '*' -fsS --max-time 15 -H "X-Admin-Token: $admin_token" "$url/api/settings" >/dev/null
 (cd frontend
- VITE_API_BASE="$url/api" exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 15173 --strictPort
+ # Keep the readiness URL contiguous even when CI enables ANSI colors.
+ NO_COLOR=1 VITE_API_BASE="$url/api" exec node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 15173 --strictPort
 ) >"$run/web.log" 2>&1 & web=$!
 for i in {1..30}; do
   kill -0 "$web"

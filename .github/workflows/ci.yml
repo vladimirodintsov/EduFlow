@@ -1,0 +1,78 @@
+name: EduFlow CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eduflow-ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          clean: true
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+
+      - name: Build and test EduFlow
+        id: checks
+        env:
+          DOTNET_CLI_UI_LANGUAGE: en-US
+          PIP_NO_CACHE_DIR: '1'
+          npm_config_cache: ${{ runner.temp }}/npm
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git ls-files --error-unmatch frontend/package-lock.json
+          npm --version
+          echo "::notice::Checkout $GITHUB_SHA"
+          bash scripts/codex/check.sh | tee "$RUNNER_TEMP/check.log"
+          # Prevent a green run if test discovery silently loses coverage.
+          grep -Eq '^Passed! +.*Failed: +0, +Passed: +[1-9][0-9]*, +Skipped: +0,' "$RUNNER_TEMP/check.log"
+          grep -Eq '^RESULT: PASS=([5-9][0-9]|[1-9][0-9]{2,}) FAIL=0$' "$RUNNER_TEMP/check.log"
+
+      - name: Check tracked files
+        id: tree
+        if: always()
+        run: git diff --exit-code --no-ext-diff --name-only HEAD --
+
+      - name: Publish results
+        if: always()
+        run: |
+          if [[ -f "$RUNNER_TEMP/check.log" ]]; then
+            sed -nE 's/.*(Failed: +[0-9]+, +Passed: +[0-9]+, +Skipped: +[0-9]+, +Total: +[0-9]+|RESULT: PASS=[0-9]+ FAIL=[0-9]+).*/::notice::\1/p' "$RUNNER_TEMP/check.log"
+          fi
+          {
+            echo "### EduFlow · $GITHUB_SHA"
+            echo "[Run $GITHUB_RUN_ID · attempt $GITHUB_RUN_ATTEMPT]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"
+            echo
+            echo "- Build, tests, bot, ESLint and smoke — ${{ steps.checks.outcome }}"
+            echo "- Tracked files — ${{ steps.tree.outcome }}"
+            if [[ -f "$RUNNER_TEMP/check.log" ]]; then
+              echo '~~~'
+              sed -nE '/^(Passed!|Failed!|RESULT: PASS=|postgres \(PostgreSQL\)|Python 3\.|v24\.|8\.0\.[0-9]+$)/p' "$RUNNER_TEMP/check.log"
+              echo '~~~'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
