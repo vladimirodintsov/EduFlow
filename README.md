@@ -4,7 +4,7 @@
 
 [Сборка и проверки в GitHub Actions](docs/development/CI.md) · [Окружение Codex Cloud](docs/development/CODEX_ENVIRONMENT.md)
 
-Стек: Vue 3 (frontend) · C# / ASP.NET Core (backend) · PostgreSQL · Telegram-бот на Python (aiogram), общается с бэком по HTTP.
+Стек: Vue 3 (frontend) · C# / ASP.NET Core (backend) · PostgreSQL · Telegram-бот на Python (aiogram), общается с бэком по HTTPS.
 
 ## Структура репозитория
 
@@ -73,7 +73,7 @@ ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=https://localhost:5001 \
 Первые две команды выполняются один раз. [Работа с миграциями](docs/DATABASE.md#миграции-ef-core-в-a2).
 Используйте только синтетические данные. Для полного прогона с тестовым аккаунтом выполните `bash scripts/codex/check.sh`. Cookie-сессия и выбор пространства описаны в [API A6](docs/ARCHITECTURE.md#api-рабочих-пространств-a6).
 
-Vue использует cookie-сессию и API A4–A6. Подробности запуска за общим HTTPS origin и браузерных проверок описаны в [TESTING](docs/TESTING.md#a7--браузер-и-сессия). Переход Telegram-бота на новый транспорт запланирован в T0.
+Vue использует cookie-сессию и API A4–A6. Подробности запуска за общим HTTPS origin и браузерных проверок описаны в [TESTING](docs/TESTING.md#a7--браузер-и-сессия). [Запуск Telegram-бота MVP](telegram-bot/README.md) требует отдельного ключа и HTTPS. Для демо используйте локальный запуск API выше.
 
 ## Через Docker Compose
 

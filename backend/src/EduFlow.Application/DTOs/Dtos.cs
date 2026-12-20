@@ -56,5 +56,5 @@ public record BotDigestDto(long? TutorChatId, string TutorName, List<BotUpcoming
 public record BotCancelLessonDto(Guid LessonId, long ChatId, string? Reason);
 public record BotRequestSlotDto(Guid TemplateId, long ChatId, string? Note);
 public record BotPendingRequestsDto(List<PendingRequestItem> Requests);
-public record PendingRequestItem(Guid LessonId, string StudentName, int DayOfWeek, string StartTime, int DurationMinutes);
+public record PendingRequestItem(Guid LessonId, string StudentName, int DayOfWeek, string StartTime, int DurationMinutes, DateOnly Date);
 public record BotConfirmLessonDto(Guid LessonId, bool Completed);

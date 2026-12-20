@@ -1,12 +1,13 @@
-from pydantic_settings import BaseSettings
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     bot_token: str
-    api_base_url: str = "http://localhost:5000/api"
-
-    class Config:
-        env_file = ".env"
+    api_base_url: str = "https://localhost:5001"
+    bot_key_file: Path
+    model_config = SettingsConfigDict(env_file=".env")
 
 
 settings = Settings()

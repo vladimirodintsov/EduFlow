@@ -44,6 +44,7 @@ services:
       - "5000:8080"
 
   telegram-bot:
+    profiles: ["bot"]
     build:
       context: ./telegram-bot
     container_name: eduflow-telegram-bot
@@ -51,7 +52,10 @@ services:
       - api
     environment:
       BOT_TOKEN: "${TELEGRAM_BOT_TOKEN}"
-      API_BASE_URL: "http://api:8080/api"
+      API_BASE_URL: "${BOT_API_ORIGIN:-https://localhost:5001}"
+      BOT_KEY_FILE: /run/secrets/bot-key
+    volumes:
+      - "${BOT_KEY_FILE:-/run/secrets/bot-key}:/run/secrets/bot-key:ro"
 
   frontend:
     build:

@@ -13,7 +13,7 @@ echo "Test logs: $run"
 VSTEST_ARTIFACTS_DIRECTORY="$run" dotnet test backend/EduFlow.sln --no-build 9>&-
 "$venv/bin/python" -m pip check
 (cd telegram-bot
- BOT_TOKEN=123456:dummy API_BASE_URL=http://127.0.0.1/api "$venv/bin/python" -c 'import main; print(main.build_dispatcher())')
+ BOT_TOKEN=123456:dummy BOT_KEY_FILE=/dev/null "$venv/bin/python" -m unittest test_bot)
 (cd frontend; npm run build; npm run lint)
 
 # A unique private socket and database for each invocation. Never use an existing API.

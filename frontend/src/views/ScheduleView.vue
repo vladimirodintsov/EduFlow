@@ -7,6 +7,7 @@
       </button>
     </div>
 
+    <BookingPanel @refresh="load" />
     <section class="calendar panel" aria-label="Календарь занятий">
       <div class="controls">
         <div class="period">
@@ -144,6 +145,7 @@
 </template>
 
 <script setup>
+import BookingPanel from "../components/BookingPanel.vue"
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api, { errMsg } from '../api/client'

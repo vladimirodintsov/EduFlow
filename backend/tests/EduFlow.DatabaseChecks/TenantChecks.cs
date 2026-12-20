@@ -12,7 +12,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
-internal sealed class TenantChecks(NpgsqlConnection admin)
+internal sealed partial class TenantChecks(NpgsqlConnection admin)
 {
     private const string Password = "synthetic isolation purple moon";
     private const string VersionHeader = "X-Workspace-Version";
@@ -36,6 +36,10 @@ internal sealed class TenantChecks(NpgsqlConnection admin)
         Environment.SetEnvironmentVariable("ConnectionStrings__Default", Connection("eduflow_runtime"));
         Environment.SetEnvironmentVariable("ConnectionStrings__Accounts", Connection("eduflow_accounts"));
         Environment.SetEnvironmentVariable("Accounts__PublicOrigin", Origin.ToString());
+        var keyFile = Path.Combine(admin.Host!, "bot.key");
+        await File.WriteAllTextAsync(keyFile, BotKey);
+        Environment.SetEnvironmentVariable("Bot__KeyFile", keyFile);
+        Environment.SetEnvironmentVariable("Bot__Username", "eduflow_demo_bot");
         using var baseFactory = new WebApplicationFactory<AccountsController>();
         using var factory = baseFactory.WithWebHostBuilder(host =>
             host.UseContentRoot(Path.GetFullPath("backend/src/EduFlow.Api")).UseEnvironment("Production"));
@@ -104,6 +108,7 @@ internal sealed class TenantChecks(NpgsqlConnection admin)
 
         await CheckSqlAsync(a, b);
         await CheckEfAsync(a, b);
+        await BotChecks(first, second, anonymous, a, b);
 
         var alternateTenant = Guid.NewGuid();
         var alternateMember = Guid.NewGuid();

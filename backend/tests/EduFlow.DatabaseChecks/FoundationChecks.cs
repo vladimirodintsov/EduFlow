@@ -13,6 +13,7 @@ internal static class FoundationChecks
         protected override void OnModelCreating(ModelBuilder model)
         {
             base.OnModelCreating(model);
+            model.Entity<Student>().Ignore(s => s.TelegramVerifiedAt);
             foreach (var entity in model.Model.GetEntityTypes())
                 model.Entity(entity.ClrType).HasQueryFilter(null);
         }

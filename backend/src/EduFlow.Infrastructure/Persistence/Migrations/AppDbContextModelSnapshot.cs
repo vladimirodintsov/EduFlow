@@ -472,6 +472,9 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
                     b.Property<long?>("TelegramChatId")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTime?>("TelegramVerifiedAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("TenantId")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
@@ -487,7 +490,9 @@ namespace EduFlow.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "TelegramChatId");
+                    b.HasIndex("TenantId", "TelegramChatId")
+                        .IsUnique()
+                        .HasFilter("\"TelegramVerifiedAt\" IS NOT NULL AND \"ArchivedAt\" IS NULL");
 
                     b.HasIndex("TenantId", "TutorId");
 

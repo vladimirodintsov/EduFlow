@@ -1,3 +1,4 @@
+using EduFlow.Application.Interfaces;
 using System.Globalization;
 using System.Security.Claims;
 using EduFlow.Api.Accounts;
@@ -40,7 +41,7 @@ internal sealed class WorkspaceOwnerAttribute() : AuthorizeAttribute(WorkspaceHt
         services.GetRequiredService<WorkspaceScopeFilter>();
 }
 
-internal sealed class WorkspaceScopeFilter(TenantOperation operation) : IAsyncActionFilter
+internal sealed class WorkspaceScopeFilter(TenantOperation operation, AppDbContext db) : IAsyncActionFilter
 {
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
@@ -56,6 +57,7 @@ internal sealed class WorkspaceScopeFilter(TenantOperation operation) : IAsyncAc
             Guid.Parse(http.User.FindFirstValue(AccountAuthentication.SessionId)!),
             version, http.TraceIdentifier, async () =>
             {
+                await new CoreService(db, db.TenantContext!).ExpireRequestsAsync();
                 var executed = await next();
                 return executed.Exception is null &&
                     (executed.Result as IStatusCodeActionResult)?.StatusCode is not >= 400;
