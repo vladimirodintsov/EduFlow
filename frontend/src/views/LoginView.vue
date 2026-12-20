@@ -44,7 +44,7 @@ function submit() {
   return run(async () => {
     if (mode === 'login') {
       await auth.login(email.value, password.value)
-      await router.replace('/settings')
+      await router.replace('/')
     } else if (mode === 'register' || mode === 'forgot') {
       await account('POST', mode === 'register' ? '/auth/register' : '/auth/forgot-password',
         { email: email.value }, { session: false })

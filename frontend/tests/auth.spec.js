@@ -73,7 +73,7 @@ test('Email login uses CSRF and keeps the session out of web storage', async ({ 
   await page.getByLabel('Email', { exact: true }).fill('teacher@example.test')
   await page.getByLabel('Пароль', { exact: true }).fill('synthetic passphrase')
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Настройки' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Главная' })).toBeVisible()
   expect(state.sent[0]).toMatchObject({ path: '/auth/login', csrf: 'request-token' })
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length, document.cookie])).toEqual([0, 0, ''])
   await page.getByRole('button', { name: 'Выйти' }).click()
