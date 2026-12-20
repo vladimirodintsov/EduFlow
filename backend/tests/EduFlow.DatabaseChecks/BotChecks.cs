@@ -12,18 +12,18 @@ internal sealed partial class TenantChecks
     {
         int next = 0;
         async Task<JsonElement> Update(string action, long chat = 71, int? id = null, string? nonce = null,
-            HttpStatusCode status = HttpStatusCode.OK, string kind = "update")
+            HttpStatusCode status = HttpStatusCode.OK, string kind = "update", string key = BotKey, long offset = 0)
         {
             var path = "/internal/bot/" + kind;
             var body = JsonSerializer.SerializeToUtf8Bytes(new { updateId = id ?? ++next, chatId = chat, fromId = chat, action });
             using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new ByteArrayContent(body) };
-            var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + offset;
             nonce ??= Guid.NewGuid().ToString("N");
             var data = $"POST\n{path}\n{time}\n{nonce}\n{Convert.ToHexStringLower(SHA256.HashData(body))}";
             request.Headers.Add("X-Time", time.ToString());
             request.Headers.Add("X-Nonce", nonce);
             request.Headers.Add("X-Signature", Convert.ToHexStringLower(HMACSHA256.HashData(
-                Encoding.UTF8.GetBytes(BotKey), Encoding.UTF8.GetBytes(data))));
+                Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(data))));
             using var response = await bot.SendAsync(request);
             Check(response.StatusCode == status, $"signed {kind} returned {response.StatusCode}");
             return status == HttpStatusCode.OK ? await response.Content.ReadFromJsonAsync<JsonElement>() : default;
@@ -43,6 +43,8 @@ internal sealed partial class TenantChecks
 
         await Expect(first, HttpMethod.Post, Link(b), HttpStatusCode.NotFound);
         var nonce = Guid.NewGuid().ToString("N");
+        await Update("start", status: HttpStatusCode.Unauthorized, key: "wrong");
+        await Update("start", status: HttpStatusCode.Unauthorized, offset: -120);
         await Update("start", nonce: nonce);
         await Update("start", nonce: nonce, status: HttpStatusCode.Unauthorized);
         var revoked = await Issue(first, a);
@@ -58,7 +60,9 @@ internal sealed partial class TenantChecks
         Check(Count(await Update(slots, 72)) == 0, "foreign chat callback");
         var preview = await Update(Button(await Update(slots)));
         var send = Button(preview);
-        await Update(send, id: 500);
+        var sent = await Update(send, id: 500);
+        Check(sent.GetProperty("text").GetString()!.Contains("зарезервировано до"), "reservation deadline");
+        Check((await Update(Button(menu))).GetProperty("text").GetString()!.Contains("Ожидает решения"), "pending in bot");
         var pending = await Read<JsonElement[]>(first, "/api/v1/requests");
         Check(pending.Length == 1 && (await Read<JsonElement[]>(second, "/api/v1/requests")).Length == 0, "isolated request");
         var request = pending.Single().GetProperty("lessonId").GetGuid();
@@ -84,7 +88,12 @@ internal sealed partial class TenantChecks
         await Expect(first, HttpMethod.Put, "/api/v1/settings/cancel-rule?hours=0", HttpStatusCode.OK);
         await Update(Button(await Update(target)));
         Check(Count(await Update(Button(menu))) == 4, "cancelled lesson removed");
-        await Update("poll", kind: "reminders");
+        var soon = DateTime.UtcNow.AddMinutes(40);
+        await Create(first, "/api/v1/lessons", new { studentId = a.Student, date = soon.ToString("yyyy-MM-dd"),
+            startTime = soon.ToString("HH:mm"), durationMinutes = 10, recurrence = 0 });
+        var reminders = await Update("poll", kind: "reminders");
+        Check(reminders.EnumerateArray().Any(x => x.GetProperty("chatId").GetInt64() == 71 &&
+            x.GetProperty("text").GetString()!.Contains(soon.ToString("HH:mm"))), "reminder to linked chat");
         Check((await Update("poll", kind: "reminders")).GetArrayLength() == 0, "no repeat reminders");
         Console.WriteLine("MVP bot HTTP and isolation checks passed.");
     }

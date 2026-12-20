@@ -106,14 +106,23 @@ public sealed class BotController(AppDbContext db, TenantOperation operation, IC
                     ? $"Отмена минимум за {student.CancelCutoffHours ?? tenant.CutoffHours} ч."
                     : "Отмена до начала занятия.";
                 await core.ExpireRequestsAsync();
-                if (action == Key("menu")) Show(invite ? "Вы подключены. Выберите действие." : "Выберите действие.");
+                if (action == Key("menu"))
+                {
+                    var next = (await core.LessonsForChatAsync(chat)).FirstOrDefault();
+                    var greeting = invite ? "Вы подключены." : "Мои занятия";
+                    Show(next == null ? $"{greeting}\nПока нет подтверждённых занятий."
+                        : $"{greeting}\nБлижайшее занятие · {next.Date:dd.MM} в {next.StartTime}");
+                }
                 else if (action == Key("lessons"))
                 {
                     var lessons = await core.LessonsForChatAsync(chat);
                     foreach (var lesson in lessons)
                         buttons.Add(new($"{lesson.Date:dd.MM} · {lesson.StartTime} · {lesson.DurationMinutes} мин",
                             Key($"lesson/{lesson.LessonId}/{lesson.Date:yyyyMMdd}/{lesson.StartTime}")));
-                    Show(lessons.Count == 0 ? "Нет предстоящих подтверждённых занятий." : "Мои занятия · выберите для отмены");
+                    var heading = lessons.Count == 0 ? "Нет предстоящих подтверждённых занятий."
+                        : "Мои занятия · выберите для отмены";
+                    var statuses = await core.RequestStatusAsync(chat);
+                    Show(string.Join("\n", statuses.Prepend(heading)));
                 }
                 else if (action == Key("slots"))
                 {
@@ -137,10 +146,15 @@ public sealed class BotController(AppDbContext db, TenantOperation operation, IC
                         if (action != send) continue;
                         if (!await Claim($"u:{input.UpdateId}", ct)) return false;
                         var result = await core.RequestSlotAsync(slot.Id, chat, null, date);
-                        Show(result.ok ? $"Заявка на {date:dd.MM} в {slot.StartTime:HH:mm} отправлена. Ожидайте решения преподавателя." : result.error);
+                        if (result.id is Guid requestId)
+                        {
+                            var until = await core.ReservationEndAsync(requestId, chat);
+                            Show($"✅ Заявка отправлена · {date:dd.MM} в {slot.StartTime:HH:mm}\nВремя зарезервировано до {until:dd.MM HH:mm}. Ожидайте решения преподавателя.");
+                        }
+                        else Show(result.error);
                         break;
                     }
-                    if (screen == null)
+                    if (screen != null) return true;
                     foreach (var lesson in await core.LessonsForChatAsync(chat))
                     {
                         var id = $"{lesson.LessonId}/{lesson.Date:yyyyMMdd}/{lesson.StartTime}";

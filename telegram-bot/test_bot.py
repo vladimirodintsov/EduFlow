@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 from aiogram import Bot
-from aiogram.types import Message, Update
+from aiogram.types import CallbackQuery, Message, Update
 
 import main
 
@@ -20,4 +20,10 @@ class Offline(unittest.IsolatedAsyncioTestCase):
                 await dp.feed_update(bot, Update(update_id=11, message=message))
             post.assert_awaited_once_with("update", {"chatId": 7, "fromId": 7, "updateId": 11, "action": "inv_demo"})
             answer.assert_awaited_once()
+            post.reset_mock()
+            message["from"] = {"id": bot.id, "first_name": "EduFlow", "is_bot": True}
+            callback = {"id": "demo", "chat_instance": "x", "from": user, "data": "action", "message": message}
+            with patch.object(CallbackQuery, "answer", AsyncMock()):
+                await dp.feed_update(bot, Update(update_id=12, callback_query=callback))
+            post.assert_awaited_once_with("update", {"chatId": 7, "fromId": 7, "updateId": 12, "action": "action"})
         await bot.session.close()

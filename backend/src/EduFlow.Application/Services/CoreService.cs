@@ -173,13 +173,28 @@ public class CoreService : ICoreService
         return list.Select(Map).ToList();
     }
 
+    private static DateTime ReservationEnd(Lesson lesson, Tenant tenant)
+    {
+        var expiry = TimeZoneInfo.ConvertTimeFromUtc(lesson.CreatedAt + tenant.RequestTTL,
+            TimeZoneInfo.FindSystemTimeZoneById(tenant.Zone));
+        var start = ToLocal(lesson.Date, lesson.StartTime);
+        return expiry < start ? expiry : start;
+    }
+
+    public async Task<DateTime> ReservationEndAsync(Guid id, long chatId)
+    {
+        var lesson = await ActiveLessons.SingleAsync(x => x.Id == id && x.Status == LessonStatus.Pending &&
+            x.Student!.TelegramVerifiedAt != null && x.Student.TelegramChatId == chatId);
+        return ReservationEnd(lesson, (await GetTutorAsync()).Member.Tenant);
+    }
+
     public async Task ExpireRequestsAsync()
     {
         var tenant = (await GetTutorAsync()).Member.Tenant;
         var now = LocalNow(tenant);
         foreach (var lesson in await ActiveLessons.Where(x => x.Status == LessonStatus.Pending).ToListAsync())
         {
-            if (lesson.CreatedAt + tenant.RequestTTL > DateTime.UtcNow && ToLocal(lesson.Date, lesson.StartTime) > now)
+            if (ReservationEnd(lesson, tenant) > now)
                 continue;
             lesson.Status = LessonStatus.Cancelled;
             lesson.CancelReason = "Срок заявки истёк";
@@ -189,13 +204,20 @@ public class CoreService : ICoreService
 
     private async Task<bool> HasConflictAsync(Guid tutorId, DateTime start, int duration, Guid? excludeId)
     {
-        var end = start.AddMinutes(duration);
-        var lessons = await ActiveLessons
+        var lessons = await Occupied(tutorId, excludeId).ToListAsync();
+        return Overlaps(lessons, start, duration);
+    }
+
+    private IQueryable<Lesson> Occupied(Guid tutorId, Guid? excludeId = null) =>
+        ActiveLessons
             .Where(l => l.TutorId == tutorId
                         && l.Status != LessonStatus.Cancelled
                         && l.Status != LessonStatus.Completed
-                        && (!excludeId.HasValue || l.Id != excludeId.Value))
-            .ToListAsync();
+                        && (!excludeId.HasValue || l.Id != excludeId.Value));
+
+    private static bool Overlaps(IEnumerable<Lesson> lessons, DateTime start, int duration)
+    {
+        var end = start.AddMinutes(duration);
         return lessons.Any(l =>
         {
             var s = ToLocal(l.Date, l.StartTime);
@@ -340,6 +362,22 @@ public class CoreService : ICoreService
     public Task<Student?> LinkedAsync(long chatId) =>
         Students.SingleOrDefaultAsync(s => s.TelegramVerifiedAt != null && s.TelegramChatId == chatId);
 
+    public async Task<List<string>> RequestStatusAsync(long chatId)
+    {
+        var today = DateOnly.FromDateTime(LocalNow((await GetTutorAsync()).Member.Tenant));
+        var requests = await ActiveLessons.Where(l => l.Student!.TelegramVerifiedAt != null &&
+                l.Student.TelegramChatId == chatId && l.TemplateId != null && l.Date >= today &&
+                (l.Status == LessonStatus.Pending || l.Status == LessonStatus.Cancelled && l.CancelledBy != "student"))
+            .OrderByDescending(l => l.CreatedAt).Take(10).ToListAsync();
+        return requests.Select(l =>
+        {
+            var status = l.Status == LessonStatus.Pending ? "Ожидает решения" :
+                l.CancelReason == "Отклонено преподавателем" ? "Заявка отклонена" :
+                l.CancelledBy == "tutor" ? "Отменено преподавателем" : "Срок истёк";
+            return $"{l.Date:dd.MM} · {l.StartTime:HH:mm} · {status}";
+        }).ToList();
+    }
+
     public async Task<List<BotUpcomingLessonsItem>> LessonsForChatAsync(long chatId)
     {
         var now = LocalNow((await GetTutorAsync()).Member.Tenant);
@@ -424,11 +462,12 @@ public class CoreService : ICoreService
         var after = LocalNow((await GetTutorAsync()).Member.Tenant).AddMinutes(30);
         var today = DateOnly.FromDateTime(after);
         var result = new List<(ScheduleTemplate Slot, DateOnly Date)>();
+        var occupied = await Occupied(_context.MemberId).ToListAsync();
         foreach (var slot in await Slots.Where(x => !x.IsBlocked).ToListAsync())
         {
             var date = today.AddDays((slot.DayOfWeek + 8 - (int)today.DayOfWeek) % 7);
             if (ToLocal(date, slot.StartTime) <= after) date = date.AddDays(7);
-            if (!await HasConflictAsync(slot.TutorId, ToLocal(date, slot.StartTime), slot.DurationMinutes, null))
+            if (!Overlaps(occupied, ToLocal(date, slot.StartTime), slot.DurationMinutes))
                 result.Add((slot, date));
         }
         return result.OrderBy(x => x.Date).ThenBy(x => x.Slot.StartTime).ToList();
