@@ -180,7 +180,8 @@ public class AppDbContext : DbContext
 
         model.Entity<Student>(e =>
         {
-            e.HasIndex(s => new { s.TenantId, s.TelegramChatId });
+            e.HasIndex(s => new { s.TenantId, s.TelegramChatId }).IsUnique()
+                .HasFilter("\"TelegramVerifiedAt\" IS NOT NULL AND \"ArchivedAt\" IS NULL");
             e.HasIndex(s => new { s.TenantId, s.ArchivedAt, s.Name });
             e.HasOne(s => s.Tutor).WithMany().HasForeignKey(s => new { s.TenantId, s.TutorId })
                 .HasPrincipalKey(t => new { t.TenantId, t.Id });

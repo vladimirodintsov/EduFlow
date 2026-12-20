@@ -22,6 +22,24 @@ const form = ref({})
 const dialog = ref()
 const formError = ref('')
 const saving = ref(false)
+const invitation = ref('')
+const inviteMessage = ref('')
+
+async function invite(revoke) {
+  saving.value = true
+  invitation.value = inviteMessage.value = ''
+  const path = '/students/' + id + '/telegram-invite'
+  try {
+    if (revoke) {
+      await api.delete(path)
+      inviteMessage.value = 'Открытые приглашения отозваны.'
+    } else {
+      invitation.value = (await api.post(path)).data.botStartLink
+    }
+  } catch (e) {
+    inviteMessage.value = e.response?.status === 404 ? 'Проверьте, не подключён ли уже ученик.' : errMsg(e)
+  } finally { saving.value = false }
+}
 
 async function loadLessons() {
   lessonError.value = ''
@@ -129,6 +147,17 @@ onMounted(() => {
           <button class="btn" :disabled="saving" @click="open(student)">Изменить</button>
           <button class="btn btn-danger" :disabled="saving" @click="archive(student)">Архивировать</button>
         </div>
+        <p v-if="student.isLinked">Telegram подключён</p>
+        <template v-else>
+          <div class="account-actions actions">
+            <button class="btn" :disabled="saving" @click="invite(false)">Пригласить в Telegram</button>
+            <button class="btn" :disabled="saving" @click="invite(true)">Отозвать приглашение</button>
+          </div>
+          <p v-if="invitation">Передайте лично. Ссылка действует один раз в течение 24 часов. Новая ссылка заменяет предыдущую.
+            <input aria-label="Ссылка для ученика" readonly style="width:100%" :value="invitation" @focus="$event.target.select()">
+          </p>
+          <p v-if="inviteMessage" role="status">{{ inviteMessage }}</p>
+        </template>
       </section>
       <section class="panel">
         <h2>Занятия в этом месяце</h2>

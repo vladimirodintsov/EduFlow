@@ -18,6 +18,7 @@ public class Student : ITenantRecord
     public int? CancelCutoffHours { get; set; }
     /// <summary>Привязанный Telegram-чат ученика/родителя (после активации инвайт-ссылки).</summary>
     public long? TelegramChatId { get; set; }
+    public DateTime? TelegramVerifiedAt { get; set; }
     public DateTime? ArchivedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

@@ -21,6 +21,25 @@ public class WorkspaceController(AppDbContext db) : ControllerBase
         throw new InvalidOperationException("Missing verified workspace context."));
 
     // ---------- Ученики ----------
+    [HttpPost("students/{id:guid}/telegram-invite")]
+    public async Task<IActionResult> Invite(Guid id, [FromServices] IConfiguration config)
+    {
+        var username = config["Bot:Username"];
+        if (username == null || !System.Text.RegularExpressions.Regex.IsMatch(username, @"\A[A-Za-z0-9_]{2,29}[Bb][Oo][Tt]\z")
+            || string.IsNullOrEmpty(config["Bot:KeyFile"]))
+            return StatusCode(503);
+        var link = await new CoreService(db, db.TenantContext!, username).CreateInviteAsync(id);
+        return link == null ? NotFound() : Ok(new { link.BotStartLink, link.ExpiresAt });
+    }
+
+    [HttpDelete("students/{id:guid}/telegram-invite")]
+    public async Task<IActionResult> Revoke(Guid id)
+    {
+        if (await Core.GetStudentAsync(id) == null) return NotFound();
+        await new CoreService(db, db.TenantContext!).RevokeInvitesAsync(id);
+        return NoContent();
+    }
+
 
     [HttpGet("students")]
     public async Task<IActionResult> Students() => Ok(await Core.ListStudentsAsync());

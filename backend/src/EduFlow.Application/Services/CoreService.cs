@@ -59,7 +59,7 @@ public class CoreService : ICoreService
     private static StudentDto Map(Student s) => new(
         s.Id, s.Name, s.Contact, s.LessonPrice,
         s.CancellationRuleEnabled, s.CancelCutoffHours,
-        s.TelegramChatId.HasValue, s.CreatedAt);
+        s.TelegramVerifiedAt.HasValue, s.CreatedAt);
 
     public async Task<List<StudentDto>> ListStudentsAsync()
     {
@@ -173,6 +173,20 @@ public class CoreService : ICoreService
         return list.Select(Map).ToList();
     }
 
+    public async Task ExpireRequestsAsync()
+    {
+        var tenant = (await GetTutorAsync()).Member.Tenant;
+        var now = LocalNow(tenant);
+        foreach (var lesson in await ActiveLessons.Where(x => x.Status == LessonStatus.Pending).ToListAsync())
+        {
+            if (lesson.CreatedAt + tenant.RequestTTL > DateTime.UtcNow && ToLocal(lesson.Date, lesson.StartTime) > now)
+                continue;
+            lesson.Status = LessonStatus.Cancelled;
+            lesson.CancelReason = "Срок заявки истёк";
+        }
+        if (_db.ChangeTracker.HasChanges()) await _db.SaveChangesAsync();
+    }
+
     private async Task<bool> HasConflictAsync(Guid tutorId, DateTime start, int duration, Guid? excludeId)
     {
         var end = start.AddMinutes(duration);
@@ -268,19 +282,32 @@ public class CoreService : ICoreService
 
     // ---------- Invites ----------
 
+    public static string InviteHash(string code) =>
+        Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(code)));
+
+    public async Task RevokeInvitesAsync(Guid studentId)
+    {
+        foreach (var link in await Set<InviteLink>().Where(i => i.StudentId == studentId &&
+                     i.TutorId == _context.MemberId && i.TenantId == _context.TenantId &&
+                     !i.Used && i.ExpiresAt > DateTime.UtcNow).ToListAsync())
+            link.ExpiresAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+    }
+
     public async Task<InviteLinkDto?> CreateInviteAsync(Guid studentId)
     {
         var student = await Students.SingleOrDefaultAsync(x => x.Id == studentId);
-        if (student is null) return null;
-        var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant();
+        if (student is null || student.TelegramChatId != null) return null;
+        await RevokeInvitesAsync(studentId);
+        var code = System.Buffers.Text.Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         var link = new InviteLink
         {
             Id = Guid.NewGuid(),
             TenantId = student.TenantId,
             TutorId = student.TutorId,
             StudentId = studentId,
-            Code = code,
-            ExpiresAt = DateTime.UtcNow.AddDays(14),
+            Code = InviteHash(code),
+            ExpiresAt = DateTime.UtcNow.AddHours(24),
         };
         Set<InviteLink>().Add(link);
         await _db.SaveChangesAsync();
@@ -296,10 +323,13 @@ public class CoreService : ICoreService
             .Where(i => i.Student!.ArchivedAt == null &&
                 Profile.Any(t => t.TenantId == i.TenantId && t.Id == i.TutorId))
             .Include(i => i.Student).ThenInclude(s => s!.Tutor)
-            .FirstOrDefaultAsync(i => i.Code == code && !i.Used && i.ExpiresAt > DateTime.UtcNow);
-        if (invite?.Student is null) return (false, "Инвайт-ссылка недействительна или просрочена", null);
+            .FirstOrDefaultAsync(i => i.Code == InviteHash(code) && !i.Used && i.ExpiresAt > DateTime.UtcNow);
+        if (chatId <= 0 || invite?.Student is null || invite.Student.TutorId != invite.TutorId ||
+            invite.Student.TelegramChatId != null || await Students.AnyAsync(s => s.TelegramChatId == chatId))
+            return (false, "Инвайт-ссылка недействительна или просрочена", null);
 
         invite.Student.TelegramChatId = chatId;
+        invite.Student.TelegramVerifiedAt = DateTime.UtcNow;
         invite.Used = true;
         await _db.SaveChangesAsync();
         var dto = new BotResolvedInviteDto(invite.StudentId, invite.Student.Name,
@@ -307,18 +337,21 @@ public class CoreService : ICoreService
         return (true, "", dto);
     }
 
+    public Task<Student?> LinkedAsync(long chatId) =>
+        Students.SingleOrDefaultAsync(s => s.TelegramVerifiedAt != null && s.TelegramChatId == chatId);
+
     public async Task<List<BotUpcomingLessonsItem>> LessonsForChatAsync(long chatId)
     {
-        var now = DateTime.UtcNow;
+        var now = LocalNow((await GetTutorAsync()).Member.Tenant);
         var floorDate = DateOnly.FromDateTime(now.AddDays(-1));
         var list = (await ActiveLessons
             .Include(l => l.Student)
-            .Where(l => l.Student!.TelegramChatId == chatId
+            .Where(l => l.Student!.TelegramVerifiedAt != null && l.Student.TelegramChatId == chatId
                         && l.Status == LessonStatus.Confirmed
                         && l.Date >= floorDate)
             .OrderBy(l => l.Date).ThenBy(l => l.StartTime)
             .ToListAsync())
-            .Where(l => ToLocal(l.Date, l.StartTime) > now.AddMinutes(-30))
+            .Where(l => ToLocal(l.Date, l.StartTime) > now)
             .Take(20)
             .ToList();
         return list.Select(l => new BotUpcomingLessonsItem(
@@ -326,22 +359,24 @@ public class CoreService : ICoreService
             l.DurationMinutes, (int)l.Status)).ToList();
     }
 
-    private static DateTime ToUtcDate(DateOnly d, TimeOnly t) => d.ToDateTime(t);
+    private static DateTime LocalNow(Tenant tenant) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(tenant.Zone));
 
     public async Task<List<BotReminderDto>> GetDueRemindersAsync(DateTime now)
     {
+        now = TimeZoneInfo.ConvertTimeFromUtc(now, TimeZoneInfo.FindSystemTimeZoneById((await GetTutorAsync()).Member.Tenant.Zone));
         var soon24 = now.AddHours(24);
         var soon1 = now.AddHours(1);
         var lessons = await ActiveLessons
             .Include(l => l.Student)
-            .Where(l => l.Status == LessonStatus.Confirmed && l.Student!.TelegramChatId != null)
+            .Where(l => l.Status == LessonStatus.Confirmed && l.Student!.TelegramVerifiedAt != null && l.Student.TelegramChatId != null)
             .ToListAsync();
 
         var result = new List<BotReminderDto>();
         foreach (var l in lessons)
         {
             var start = ToLocal(l.Date, l.StartTime);
-            if (start < now) continue;
+            if (start <= now) continue;
             int hoursBefore = 0;
             if (!l.Reminder1Sent && start <= soon1) hoursBefore = 1;
             else if (!l.Reminder24Sent && start <= soon24) hoursBefore = 24;
@@ -365,14 +400,16 @@ public class CoreService : ICoreService
     {
         var l = await ActiveLessons.Include(x => x.Student).FirstOrDefaultAsync(x => x.Id == lessonId);
         if (l?.Student is null) return (false, "Занятие не найдено", null);
-        if (l.Student.TelegramChatId != chatId) return (false, "Это занятие принадлежит другому ученику", null);
+        if (l.Student.TelegramVerifiedAt == null || l.Student.TelegramChatId != chatId) return (false, "Это занятие принадлежит другому ученику", null);
         if (l.Status != LessonStatus.Confirmed && l.Status != LessonStatus.Pending)
             return (false, "Занятие уже отменено или проведено", null);
 
         var tutor = await GetTutorAsync();
         var start = ToLocal(l.Date, l.StartTime);
         var cutoffHours = l.Student.CancelCutoffHours ?? tutor.Member.Tenant.CutoffHours;
-        if (l.Student.CancellationRuleEnabled && start < DateTime.UtcNow.AddHours(cutoffHours))
+        var remaining = start - LocalNow(tutor.Member.Tenant);
+        if (remaining <= TimeSpan.Zero) return (false, "Занятие уже началось", null);
+        if (l.Student.CancellationRuleEnabled && remaining.TotalHours < cutoffHours)
             return (false, $"Отмена возможна минимум за {cutoffHours} ч до занятия. Напишите репетитору напрямую.", null);
 
         l.Status = LessonStatus.Cancelled;
@@ -382,23 +419,31 @@ public class CoreService : ICoreService
         return (true, "", Map(l));
     }
 
-    public async Task<(bool ok, string error, Guid? id)> RequestSlotAsync(Guid templateId, long chatId, string? note)
+    public async Task<List<(ScheduleTemplate Slot, DateOnly Date)>> AvailableAsync()
     {
-        var student = await Students.FirstOrDefaultAsync(s => s.TelegramChatId == chatId);
-        if (student is null) return (false, "Сначала привяжитесь к карточке ученика по инвайт-ссылке", null);
-        var slot = await Slots.SingleOrDefaultAsync(x => x.Id == templateId);
-        if (slot is null) return (false, "Слот не найден", null);
+        var after = LocalNow((await GetTutorAsync()).Member.Tenant).AddMinutes(30);
+        var today = DateOnly.FromDateTime(after);
+        var result = new List<(ScheduleTemplate Slot, DateOnly Date)>();
+        foreach (var slot in await Slots.Where(x => !x.IsBlocked).ToListAsync())
+        {
+            var date = today.AddDays((slot.DayOfWeek + 8 - (int)today.DayOfWeek) % 7);
+            if (ToLocal(date, slot.StartTime) <= after) date = date.AddDays(7);
+            if (!await HasConflictAsync(slot.TutorId, ToLocal(date, slot.StartTime), slot.DurationMinutes, null))
+                result.Add((slot, date));
+        }
+        return result.OrderBy(x => x.Date).ThenBy(x => x.Slot.StartTime).ToList();
+    }
 
-        // Ближайшая дата этого дня недели, не в прошлом
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        int slotDow = ((slot.DayOfWeek + 7) % 7);
-        int delta = ((slotDow - (int)today.DayOfWeek) + 7) % 7;
-        if (delta == 0 && slot.StartTime <= TimeOnly.FromDateTime(DateTime.UtcNow.AddMinutes(30)))
-            delta = 7;
-        var date = today.AddDays(delta);
+    public Task<(bool ok, string error, Guid? id)> RequestSlotAsync(Guid templateId, long chatId, string? note) =>
+        RequestSlotAsync(templateId, chatId, note, null);
 
-        if (await HasConflictAsync(slot.TutorId, ToLocal(date, slot.StartTime), slot.DurationMinutes, null))
-            return (false, "Это время только что заняли, выберите другой слот", null);
+    public async Task<(bool ok, string error, Guid? id)> RequestSlotAsync(Guid templateId, long chatId, string? note, DateOnly? expected)
+    {
+        var student = await LinkedAsync(chatId);
+        if (student is null) return (false, "Сначала подключитесь по приглашению", null);
+        var (slot, date) = (await AvailableAsync()).FirstOrDefault(x => x.Slot.Id == templateId);
+        if (slot == null || expected != null && expected != date)
+            return (false, "Время недоступно. Обновите список.", null);
 
         var lesson = new Lesson
         {
@@ -428,7 +473,7 @@ public class CoreService : ICoreService
             .OrderBy(l => l.Date).ToListAsync();
         return list.Select(l => new PendingRequestItem(
             l.Id, l.Student?.Name ?? "?", ((int)l.Date.DayOfWeek + 6) % 7,
-            l.StartTime.ToString("HH:mm"), l.DurationMinutes)).ToList();
+            l.StartTime.ToString("HH:mm"), l.DurationMinutes, l.Date)).ToList();
     }
 
     public async Task<(bool ok, string error, LessonDto? lesson)> TutorDecideAsync(Guid lessonId, bool approve)

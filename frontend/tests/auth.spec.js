@@ -218,3 +218,41 @@ for (const width of [320, 360, 390, 768, 1024, 1280, 1440]) {
     }
   })
 }
+
+for (const width of [320, 390, 1280, 1440]) {
+  test(`Telegram booking controls at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await fixture(page, true)
+    const student = '11111111-1111-1111-1111-111111111111'
+    await page.route('**/api/v1/students/' + student, r =>
+      r.fulfill({ json: { id: student, name: 'Вера Демо', lessonPrice: 1500 } }))
+    await page.route('**/api/v1/students/*/telegram-invite', r =>
+      r.fulfill({ json: { botStartLink: 'https://t.me/demo_bot?start=inv_demo' } }))
+    await page.route('**/api/v1/lessons?*', r => r.fulfill({ json: [] }))
+    await page.goto('/students/' + student)
+    await page.getByRole('button', { name: 'Пригласить в Telegram' }).click()
+    await expect(page.getByLabel('Ссылка для ученика')).toHaveValue(/inv_demo/)
+    await page.getByText('Отозвать приглашение').click()
+    await expect(page.getByText('Открытые приглашения отозваны.')).toBeVisible()
+
+    let slots = []
+    let requests = [{ lessonId: 'demo', studentName: 'Вера Демо', date: '2030-10-10', startTime: '10:00', durationMinutes: 60 }]
+    await page.route('**/api/v1/slots**', r => {
+      if (r.request().method() === 'POST') slots = [{ ...r.request().postDataJSON(), id: 'slot' }]
+      if (r.request().method() === 'DELETE') slots = []
+      return r.fulfill({ json: slots })
+    })
+    await page.route('**/api/v1/requests**', r => {
+      if (r.request().method() === 'PUT') requests = []
+      return r.fulfill({ json: requests })
+    })
+    await page.goto('/schedule')
+    await page.locator('summary').filter({ hasText: 'Заявки' }).click()
+    await page.getByRole('button', { name: 'Добавить слот' }).click()
+    await expect(page.getByText('Пн · 16:00 · 60 мин')).toBeVisible()
+    expect(await page.locator('.booking').evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+    await page.getByText('Убрать', { exact: true }).click()
+    await page.getByRole('button', { name: 'Принять', exact: true }).click()
+    await expect(page.getByText('Новых заявок нет')).toBeVisible()
+  })
+}
