@@ -12,7 +12,9 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     ...publicRoutes.map(([path, name]) => ({ path, name, component: LoginView, meta: { public: true } })),
-    { path: '/', redirect: '/settings' },
+    { path: '/', component: () => import('../views/OverviewView.vue'), meta: { workspace: true } },
+    { path: '/analytics', component: () => import('../views/OverviewView.vue'), meta: { workspace: true, analytics: true } },
+    { path: '/students/:id', component: () => import('../views/StudentsView.vue'), meta: { workspace: true } },
     { path: '/settings', component: SettingsView },
     { path: '/settings/security', component: SettingsView },
     { path: '/settings/email/confirm', component: SettingsView },

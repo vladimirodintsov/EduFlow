@@ -1,5 +1,7 @@
 # EduFlow
 
+[Университетский MVP и сценарий демонстрации](docs/UNIVERSITY_MVP.md) · [Roadmap SaaS v1.2](docs/ROADMAP.md)
+
 [Сборка и проверки в GitHub Actions](docs/development/CI.md) · [Окружение Codex Cloud](docs/development/CODEX_ENVIRONMENT.md)
 
 Стек: Vue 3 (frontend) · C# / ASP.NET Core (backend) · PostgreSQL · Telegram-бот на Python (aiogram), общается с бэком по HTTP.

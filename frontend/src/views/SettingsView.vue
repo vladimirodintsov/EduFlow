@@ -1,4 +1,5 @@
 <script setup>
+import TutorSettings from '../components/TutorSettings.vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
@@ -135,6 +136,7 @@ function formatDate(value) {
     <p v-if="status" class="account-success" role="status">{{ status }}</p>
     <p v-if="busy" role="status">Выполняем запрос…</p>
 
+    <TutorSettings v-if="!security && auth.activeWorkspace" :key="auth.epoch" style="margin-bottom: var(--gap)" />
     <section v-if="!security" class="account-card" aria-labelledby="workspace-title">
       <h2 id="workspace-title">Рабочее пространство</h2>
       <p v-if="auth.activeWorkspace">Сейчас выбрано: <strong>{{ auth.activeWorkspace.name }}</strong></p>

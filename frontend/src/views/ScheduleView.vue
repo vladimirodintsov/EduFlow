@@ -1,474 +1,445 @@
 <template>
-  <div class="page">
+  <main class="page">
     <div class="page-head">
       <h1>Расписание</h1>
-      <div style="display: flex; align-items: center; gap: 8px">
-        <button class="btn btn-sm" @click="shiftWeek(-1)">← Пред.</button>
-        <span style="min-width: 190px; text-align: center">{{ weekLabel }}</span>
-        <button class="btn btn-sm" @click="shiftWeek(1)">След. →</button>
-        <button class="btn btn-sm" @click="goToday">Сегодня</button>
-      </div>
+      <button class="btn btn-primary" :disabled="loading || !!error" @click="create()">
+        <span aria-hidden="true">＋</span> Добавить занятие
+      </button>
     </div>
 
-    <div v-if="error" class="alert alert-error">{{ error }}</div>
-    <div v-if="notice" class="alert alert-ok">{{ notice }}</div>
-    <p class="hint" style="margin-top: -6px">
-      Клик по ячейке — создать урок. Перетащите блок на другую ячейку, чтобы перенести урок.
-    </p>
-
-    <div class="grid" :style="gridStyle">
-      <!-- шапка -->
-      <div class="cell head corner"></div>
-      <div v-for="(d, i) in days" :key="'h' + i" class="cell head" :class="{ today: isToday(d) }">
-        {{ dayNames[i] }}<br />
-        <span class="date">{{ fmtDateShort(d) }}</span>
+    <section class="calendar panel" aria-label="Календарь занятий">
+      <div class="controls">
+        <div class="period">
+          <button class="btn" aria-label="Предыдущий период" @click="shift(-1)">‹</button>
+          <label>
+            {{ periodLabel }}
+            <input type="date" min="1000-01-08" max="9999-12-24" aria-label="Перейти к дате" :value="selected"
+              @change="selectDate($event.target.value)" @click="$event.target.showPicker?.()" />
+          </label>
+          <button class="btn" aria-label="Следующий период" @click="shift(1)">›</button>
+        </div>
+        <button class="btn" @click="selectDate(today)">Сегодня</button>
+        <div v-if="!narrow" class="views">
+          <button class="btn" :aria-pressed="!dayOnly" @click="dayOnly = false">Неделя</button>
+          <button class="btn" :aria-pressed="dayOnly" @click="dayOnly = true">День</button>
+        </div>
+        <span class="zone hint">Время устройства · {{ zone }}</span>
       </div>
 
-      <!-- строки часов -->
-      <template v-for="h in hours" :key="'r' + h">
-        <div class="cell hourlabel">{{ String(h).padStart(2, '0') }}:00</div>
-        <div
-          v-for="(d, di) in days"
-          :key="'c' + h + '-' + di"
-          class="cell slot"
-          :data-date="isoDate(d)"
-          :data-hour="h"
-          @dragover.prevent="onDragOver($event, d, h)"
-          @dragleave="onDragLeave($event, d, h)"
-          @drop="onDrop($event, d, h)"
-          @click="onCellClick(d, h)"
-          :class="{ dragover: isDragOver(d, h), past: isPast(d, h) }"
-        >
-          <div
-            v-for="l in lessonsAt(d, h)"
-            :key="l.id"
-            class="lesson"
-            :class="'st-' + statusKey(l.status)"
-            :draggable="!isCancelled(l) && !isCompleted(l)"
-            :title="`${l.studentName} · ${l.startTime}–${endTime(l)} · ${statusTitle(l.status)}`"
-            @dragstart.stop="onDragStart($event, l)"
-            @dragend="dragging = null"
-            @click.stop="openDetail(l)"
-          >
-            <span class="lname">{{ l.studentName }}</span>
-            <span class="ltime">{{ l.startTime }}</span>
-          </div>
-        </div>
-      </template>
-    </div>
+      <div v-if="singleDay" class="strip">
+        <button v-for="(date, index) in days" :key="date" class="btn"
+          :aria-pressed="date === selected" :aria-label="fmtDateLong(date)"
+          :aria-current="date === today ? 'date' : undefined" @click="selectDate(date)">
+          {{ dayNames[index] }} <b>{{ Number(date.slice(-2)) }}</b>
+        </button>
+      </div>
 
-    <!-- создание урока -->
-    <div v-if="createForm" class="modal-backdrop" @click.self="createForm = null">
-      <form class="modal" @submit.prevent="createLesson">
-        <h2>Новый урок · {{ fmtDateLong(createForm.date) }}, {{ pad(createForm.hour) }}:00</h2>
-        <div v-if="formError" class="alert alert-error">{{ formError }}</div>
+      <div v-if="error" class="alert alert-error" role="alert">
+        {{ error }} <button class="btn" @click="load()">Повторить</button>
+      </div>
+      <p v-else-if="loading" role="status">Загружаем расписание…</p>
+      <p v-else-if="!students.length" class="hint">
+        Для создания занятия <RouterLink to="/students">добавьте ученика</RouterLink>.
+      </p>
+      <p v-else-if="!visibleLessons.length" class="hint">
+        {{ singleDay ? 'В этот день' : 'На этой неделе' }} занятий нет. Выберите время в календаре.
+      </p>
+      <p v-if="missingLesson" class="alert alert-error" role="alert">Занятие недоступно.</p>
+      <div v-if="notice" class="alert alert-ok" role="status">{{ notice }}</div>
 
-        <div class="field">
-          <label>Ученик *</label>
-          <select v-model="createForm.studentId" required>
-            <option :value="null" disabled>— выберите —</option>
-            <option v-for="s in students" :key="s.id" :value="s.id">
-              {{ s.name }} ({{ Number(s.lessonPrice).toLocaleString('ru-RU') }} ₽)
-            </option>
-          </select>
-        </div>
-        <div style="display: flex; gap: 12px">
-          <div class="field" style="flex: 1">
-            <label>Начало</label>
-            <input v-model="createForm.time" type="time" step="900" required />
+      <div class="grid" :class="{ daily: singleDay }" :aria-busy="loading">
+        <template v-if="!singleDay">
+          <div class="cell head"></div>
+          <button v-for="(date, index) in days" :key="date" class="cell head"
+            :aria-current="date === today ? 'date' : undefined"
+            @click="selectDate(date); dayOnly = true">
+            {{ dayNames[index] }}, {{ shortDate(date) }}
+          </button>
+        </template>
+        <template v-for="hour in hours" :key="hour">
+          <div class="cell hour">{{ pad(hour) }}:00</div>
+          <div v-for="date in visibleDays" :key="date" class="cell slot"
+            :class="{ today: date === today, dragover: dragOver === slotKey(date, hour) }"
+            @dragover.prevent="dragging && (dragOver = slotKey(date, hour))"
+            @dragleave="dragOver = ''" @drop.prevent="onDrop(date, hour)">
+            <button v-if="students.length && !error && !loading" class="add"
+              :aria-label="'Добавить занятие, ' + fmtDateLong(date) + ', ' + hour + ':00'"
+              tabindex="-1" @click="create(date, hour)"></button>
+            <button v-for="lesson in slots.get(slotKey(date, hour))" :key="lesson.id" class="lesson"
+              :class="'status-' + lesson.status" :draggable="canMove(lesson)"
+              @dragstart="startDrag($event, lesson)" @dragend="endDrag"
+              @click="show(lesson)">
+              <strong>{{ lesson.studentName }}</strong>
+              <span>{{ lesson.startTime }}–{{ endTime(lesson) }}</span>
+              <span>{{ statuses[lesson.status] }}</span>
+            </button>
           </div>
-          <div class="field" style="flex: 1">
-            <label>Длительность, мин</label>
-            <select v-model.number="createForm.duration">
-              <option :value="30">30</option>
-              <option :value="45">45</option>
-              <option :value="60">60</option>
-              <option :value="90">90</option>
+        </template>
+      </div>
+    </section>
+
+    <dialog ref="dialog" class="modal" aria-labelledby="lesson-title"
+      @cancel="saving && $event.preventDefault()" @close="detail = null">
+      <form @submit.prevent="save">
+        <h2 id="lesson-title" ref="title" tabindex="-1">{{ titles[mode] }}</h2>
+        <template v-if="detail">
+          <RouterLink v-if="active(detail)" :to="'/students/' + detail.studentId">{{ detail.studentName }}</RouterLink>
+          <strong v-else>{{ detail.studentName }} · В архиве</strong>
+          <p>{{ fmtDateLong(detail.date) }} · {{ detail.startTime }}–{{ endTime(detail) }}</p>
+          <p>{{ statuses[detail.status] }} · {{ money(detail.price) }}</p>
+          <p v-if="editable(detail) && !canMove(detail) && !canComplete(detail)" class="hint">
+            Занятие идёт. Его можно завершить после {{ endTime(detail) }}.
+          </p>
+          <p v-if="detail.cancelReason">{{ detail.cancelReason }}</p>
+        </template>
+
+        <template v-if="mode === 'create' && !students.length">
+          <p>Чтобы запланировать занятие, сначала добавьте ученика.</p>
+          <RouterLink class="btn btn-primary" to="/students">К ученикам</RouterLink>
+        </template>
+        <template v-else-if="mode === 'create' || mode === 'move'">
+          <div v-if="mode === 'create'" class="field">
+            <label for="lesson-student">Ученик</label>
+            <select id="lesson-student" v-model="form.studentId" required>
+              <option disabled value="">Выберите ученика</option>
+              <option v-for="student in students" :key="student.id" :value="student.id">
+                {{ student.name }} · {{ money(student.lessonPrice) }}
+              </option>
             </select>
           </div>
-        </div>
-        <div class="field">
-          <label>Повтор</label>
-          <select v-model="createForm.recurrence">
-            <option value="Once">Разовое</option>
-            <option value="Weekly">Еженедельно</option>
-          </select>
-        </div>
-        <div v-if="createForm.recurrence === 'Weekly'" class="field">
-          <label>Повторять до (дата)</label>
-          <input v-model="createForm.repeatUntil" type="date" />
-        </div>
-
+          <div class="field">
+            <label for="lesson-date">Дата</label>
+            <input id="lesson-date" v-model="form.date" type="date" min="1000-01-08" max="9999-10-28" required />
+          </div>
+          <div class="field">
+            <label for="lesson-start">Начало · {{ zone }}</label>
+            <input id="lesson-start" v-model="form.startTime" type="time" required />
+          </div>
+          <div v-if="mode === 'create'" class="field">
+            <label for="lesson-duration">Длительность, мин</label>
+            <select id="lesson-duration" v-model="form.durationMinutes">
+              <option v-for="minutes in [30, 45, 60, 90]" :key="minutes" :value="minutes">{{ minutes }}</option>
+            </select>
+          </div>
+        </template>
+        <p v-if="formError" class="alert alert-error" role="alert" ref="feedback" tabindex="-1">{{ formError }}</p>
         <div class="modal-actions">
-          <button type="button" class="btn" @click="createForm = null">Отмена</button>
-          <button type="submit" class="btn btn-primary" :disabled="saving">
-            {{ saving ? 'Создаём…' : 'Создать' }}
+          <button type="button" class="btn" :disabled="saving" @click="dialog.close()">Закрыть</button>
+          <template v-if="mode === 'detail'">
+            <template v-if="canMove(detail)">
+              <button type="button" class="btn btn-danger" @click="changeMode('cancel')">Отменить занятие</button>
+              <button type="button" class="btn btn-primary" @click="changeMode('move')">Перенести</button>
+            </template>
+            <button v-if="canComplete(detail)" type="button" class="btn btn-primary"
+              @click="changeMode('complete')">Завершить</button>
+          </template>
+          <button v-else-if="students.length" type="submit" class="btn"
+            :class="mode === 'cancel' ? 'btn-danger' : 'btn-primary'" :disabled="saving">
+            {{ saving ? 'Сохраняем…' : submitLabels[mode] }}
           </button>
         </div>
       </form>
-    </div>
-
-    <!-- карточка урока -->
-    <div v-if="detail" class="modal-backdrop" @click.self="detail = null">
-      <div class="modal">
-        <h2>{{ detail.studentName }}</h2>
-        <p style="margin: 0 0 10px">
-          {{ fmtDateLong(detail.date) }} · {{ detail.startTime }}–{{ endTime(detail) }} ·
-          <span class="badge" :class="'st-' + statusKey(detail.status)">{{ statusTitle(detail.status) }}</span>
-        </p>
-        <p v-if="detail.recurrence === 'Weekly' || detail.recurrence === 1" class="hint">
-          Еженедельный урок
-        </p>
-        <p v-if="detail.cancelReason" class="hint">
-          Причина отмены: {{ detail.cancelReason }}
-          <template v-if="detail.cancelledBy"> ({{ detail.cancelledBy }})</template>
-        </p>
-
-        <div class="modal-actions" style="justify-content: space-between">
-          <button class="btn" @click="detail = null">Закрыть</button>
-          <span style="display: flex; gap: 8px">
-            <button
-              v-if="canComplete(detail)"
-              class="btn btn-primary"
-              @click="complete(detail)"
-            >Проведено</button>
-            <button
-              v-if="canCancel(detail)"
-              class="btn btn-danger"
-              @click="cancel(detail)"
-            >Отменить</button>
-          </span>
-        </div>
-      </div>
-    </div>
-  </div>
+    </dialog>
+  </main>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import api, { errMsg } from '../api/client'
+import { localDay as isoDate, money, statuses } from '../lessons'
 
-const HOUR_START = 8
-const HOUR_END = 21 // exclusive
-const hours = Array.from({ length: HOUR_END - HOUR_START }, (_, i) => i + HOUR_START)
-
+const route = useRoute()
+const router = useRouter()
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
 const dayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+const pad = n => String(n).padStart(2, '0')
+const localDate = date => new Date(date + 'T12:00')
+const shortDate = date => localDate(date).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })
+const fmtDateLong = date => localDate(date).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+const now = ref(Date.now())
+const today = computed(() => isoDate(new Date(now.value)))
+const selected = ref(validDate(route.query.date) ? route.query.date : today.value)
+const media = matchMedia('(max-width: 1023px)')
+const narrow = ref(media.matches)
+const dayOnly = ref(false)
+const singleDay = computed(() => narrow.value || dayOnly.value)
+const updateSize = () => { narrow.value = media.matches }
 
-// ---------- неделя ----------
-function startOfWeek(d) {
-  const x = new Date(d)
-  const day = (x.getDay() + 6) % 7 // пн=0
-  x.setDate(x.getDate() - day)
-  x.setHours(0, 0, 0, 0)
-  return x
+function validDate(date) {
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    date >= '1000-01-08' && date <= '9999-12-24' && isoDate(localDate(date)) === date
+}
+function offset(date, delta) {
+  const d = localDate(date)
+  d.setDate(d.getDate() + delta)
+  return isoDate(d)
 }
 
-const monday = ref(startOfWeek(new Date()))
-const days = computed(() =>
-  Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(monday.value)
-    d.setDate(d.getDate() + i)
-    return d
-  })
-)
-
-function isoDate(d) {
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, '0')
-  const day = String(d.getDate()).padStart(2, '0')
-  return `${y}-${m}-${day}`
-}
-function pad(n) { return String(n).padStart(2, '0') }
-
-const weekLabel = computed(() => {
-  const a = days.value[0], b = days.value[6]
-  return `${a.getDate()}.${pad(a.getMonth() + 1)} — ${b.getDate()}.${pad(b.getMonth() + 1)} ${b.getFullYear()}`
+const days = computed(() => {
+  const weekday = (localDate(selected.value).getDay() + 6) % 7
+  return Array.from({ length: 7 }, (_, i) => offset(selected.value, i - weekday))
+})
+const visibleDays = computed(() => singleDay.value ? [selected.value] : days.value)
+const periodLabel = computed(() => {
+  const [start, end] = [days.value[0], days.value[6]]
+  return singleDay.value ? shortDate(selected.value) + ' ' + selected.value.slice(0, 4)
+    : shortDate(start) + ' – ' + shortDate(end) + ' ' + end.slice(0, 4)
 })
 
-function isToday(d) { return isoDate(d) === isoDate(new Date()) }
-function isPast(d, h) {
-  const t = new Date()
-  const c = new Date(d)
-  c.setHours(h, 0, 0, 0)
-  return c < t
+function shift(delta) {
+  selectDate(offset(selected.value, singleDay.value ? delta : delta * 7))
 }
-function fmtDateShort(d) { return `${d.getDate()}.${pad(d.getMonth() + 1)}` }
-function fmtDateLong(iso) {
-  const [y, m, dd] = String(iso).split('-').map(Number)
-  const d = new Date(y, m - 1, dd)
-  return d.toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })
+function selectDate(date, force = false) {
+  if (!validDate(date)) return
+  missingLesson.value = false
+  const reload = force || error.value || !days.value.includes(date)
+  selected.value = date
+  router.replace({ path: '/schedule', query: { date } })
+  if (reload) load()
 }
 
-function shiftWeek(delta) {
-  const d = new Date(monday.value)
-  d.setDate(d.getDate() + delta * 7)
-  monday.value = d
-  loadLessons()
-}
-function goToday() {
-  monday.value = startOfWeek(new Date())
-  loadLessons()
-}
-
-// ---------- данные ----------
 const lessons = ref([])
 const students = ref([])
 const error = ref('')
+const loading = ref(true)
 const notice = ref('')
+const missingLesson = ref(false)
+let requestId = 0
 
-function flash(msg) {
-  notice.value = msg
-  setTimeout(() => (notice.value = ''), 3000)
-}
-
-async function loadLessons() {
+async function load() {
+  const id = ++requestId
+  loading.value = true
   error.value = ''
+  lessons.value = []
   try {
-    const { data } = await api.get('/lessons', {
-      params: { from: isoDate(days.value[0]), to: isoDate(days.value[6]) },
-    })
-    lessons.value = data
+    const params = { from: days.value[0], to: days.value[6] }
+    const [week, roster] = await Promise.all([api.get('/lessons', { params }), api.get('/students')])
+    if (id !== requestId) return
+    lessons.value = week.data
+    students.value = roster.data
+    if (route.query.lesson) {
+      const lesson = lessons.value.find(l => l.id === route.query.lesson)
+      if (lesson) show(lesson)
+      else missingLesson.value = true
+    } else if (route.query.new) {
+      create(selected.value, 10, route.query.student)
+    }
+    if (route.query.lesson || route.query.new) router.replace({ path: '/schedule', query: { date: selected.value } })
   } catch (e) {
-    error.value = errMsg(e, 'Не удалось загрузить расписание')
+    if (id === requestId) error.value = errMsg(e, 'Не удалось загрузить расписание')
+  } finally {
+    if (id === requestId) loading.value = false
   }
 }
 
-async function loadStudents() {
-  try {
-    const { data } = await api.get('/students')
-    students.value = data
-  } catch (e) {
-    error.value = errMsg(e, 'Не удалось загрузить учеников')
+const visibleLessons = computed(() => lessons.value.filter(l => visibleDays.value.includes(l.date)))
+const slotKey = (date, hour) => date + '|' + hour
+const lessonHour = l => Number(l.startTime.slice(0, 2))
+const hours = computed(() => {
+  const starts = visibleLessons.value.map(lessonHour)
+  const first = Math.min(8, ...starts)
+  const last = Math.max(20, ...starts)
+  return Array.from({ length: last - first + 1 }, (_, i) => first + i)
+})
+const slots = computed(() => {
+  const groups = new Map()
+  for (const lesson of visibleLessons.value) {
+    const key = slotKey(lesson.date, lessonHour(lesson))
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(lesson)
   }
-}
-
-// статусы: Scheduled=0 Pending=1 Confirmed=2 Completed=3 Cancelled=4
-const STATUS = {
-  0: { key: 'scheduled', title: 'Запланировано' },
-  1: { key: 'pending',   title: 'Ждёт согласования' },
-  2: { key: 'confirmed', title: 'Подтверждено' },
-  3: { key: 'completed', title: 'Проведено' },
-  4: { key: 'cancelled', title: 'Отменено' },
-}
-function statusKey(s) { return STATUS[s]?.key || 'scheduled' }
-function statusTitle(s) { return STATUS[s]?.title || String(s) }
-
-function lessonDateKey(l) { return String(l.date).slice(0, 10) }
-function lessonHour(l) { return Number(String(l.startTime).slice(0, 2)) }
-
-function lessonsAt(d, h) {
-  const dk = isoDate(d)
-  return lessons.value
-    .filter((l) => lessonDateKey(l) === dk && lessonHour(l) === h)
-    .sort((a, b) => a.startTime.localeCompare(b.startTime))
-}
+  return groups
+})
 
 function endTime(l) {
   const [hh, mm] = l.startTime.split(':').map(Number)
-  const total = hh * 60 + mm + (l.durationMinutes || 60)
-  return `${pad(Math.floor(total / 60) % 24)}:${pad(total % 60)}`
+  const total = hh * 60 + mm + l.durationMinutes
+  return pad(Math.floor(total / 60) % 24) + ':' + pad(total % 60) + (total >= 1440 ? ' (+1 день)' : '')
 }
+const active = l => l && students.value.some(s => s.id === l.studentId)
+const editable = l => active(l) && [0, 2].includes(l.status)
+const startsAt = l => Date.parse(l.date + 'T' + l.startTime)
+const canMove = l => editable(l) && startsAt(l) > now.value
+const canComplete = l => editable(l) && startsAt(l) + l.durationMinutes * 60000 <= now.value
 
-const isCancelled = (l) => l.status === 4
-const isCompleted = (l) => l.status === 3
-const canComplete = (l) => l.status !== 3 && l.status !== 4
-const canCancel = (l) => l.status !== 3 && l.status !== 4
-
-const gridStyle = computed(() => ({
-  gridTemplateColumns: `56px repeat(7, minmax(110px, 1fr))`,
-}))
-
-// ---------- drag & drop ----------
 const dragging = ref(null)
-const dragOver = ref(null) // "date|hour"
-
-function onDragStart(ev, l) {
-  dragging.value = l
-  ev.dataTransfer.effectAllowed = 'move'
-  ev.dataTransfer.setData('text/plain', l.id)
+const dragOver = ref('')
+function startDrag(event, lesson) {
+  dragging.value = lesson
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', lesson.id)
 }
-function cellKey(d, h) { return `${isoDate(d)}|${h}` }
-function onDragOver(ev, d, h) {
-  if (!dragging.value) return
-  ev.dataTransfer.dropEffect = 'move'
-  dragOver.value = cellKey(d, h)
-}
-function onDragLeave(ev, d, h) {
-  if (dragOver.value === cellKey(d, h)) dragOver.value = null
-}
-function isDragOver(d, h) { return dragOver.value === cellKey(d, h) }
-
-async function onDrop(ev, d, h) {
-  ev.preventDefault()
-  dragOver.value = null
-  const l = dragging.value
+function endDrag() {
   dragging.value = null
-  if (!l) return
-  if (lessonDateKey(l) === isoDate(d) && lessonHour(l) === h) return
-  error.value = ''
-  try {
-    const { data } = await api.put(`/lessons/${l.id}`, {
-      date: isoDate(d),
-      startTime: `${pad(h)}:00`,
-    })
-    const idx = lessons.value.findIndex((x) => x.id === data.id)
-    if (idx >= 0) lessons.value[idx] = data
-    else lessons.value.push(data)
-    flash(`Перенесено: ${data.studentName} → ${fmtDateShort(d)}, ${pad(h)}:00`)
-  } catch (e) {
-    if (e?.response?.status === 400) {
-      error.value = errMsg(e, 'Новое время занято — выберите другой слот')
-    } else {
-      error.value = errMsg(e, 'Не удалось перенести урок')
-    }
-    loadLessons()
-  }
+  dragOver.value = ''
+}
+function onDrop(date, hour) {
+  const lesson = dragging.value
+  endDrag()
+  if (!canMove(lesson)) return
+  show(lesson, 'move')
+  form.value = { date, startTime: pad(hour) + ':00' }
 }
 
-// ---------- создание ----------
-const createForm = ref(null)
+const titles = { create: 'Новое занятие', detail: 'Занятие', move: 'Перенос занятия', cancel: 'Отменить занятие?', complete: 'Занятие проведено?' }
+const submitLabels = { create: 'Создать', move: 'Сохранить перенос', cancel: 'Да, отменить', complete: 'Отметить проведённым' }
+const dialog = ref(null)
+const title = ref(null)
+const feedback = ref(null)
+const detail = ref(null)
+const mode = ref('create')
+const form = ref({})
 const formError = ref('')
 const saving = ref(false)
 
-function onCellClick(d, h) {
-  if (dragging.value) return
+function changeMode(action) {
+  mode.value = action
   formError.value = ''
-  createForm.value = {
-    date: isoDate(d),
-    hour: h,
-    time: `${pad(h)}:00`,
-    studentId: null,
-    duration: 60,
-    recurrence: 'Once',
-    repeatUntil: '',
+  nextTick(() => title.value?.focus())
+}
+function show(lesson, action = 'detail') {
+  now.value = Date.now()
+  detail.value = lesson
+  form.value = { date: lesson.date, startTime: lesson.startTime }
+  changeMode(action)
+  dialog.value.showModal()
+}
+function create(date = selected.value, hour = 10, studentId = '') {
+  detail.value = null
+  form.value = {
+    studentId: students.value.some(s => s.id === studentId) ? studentId : '',
+    date, startTime: pad(hour) + ':00', durationMinutes: 60, recurrence: 0,
   }
+  changeMode('create')
+  dialog.value.showModal()
 }
 
-async function createLesson() {
-  const f = createForm.value
-  if (!f.studentId) { formError.value = 'Выберите ученика'; return }
+let noticeTimer
+async function save() {
+  if (!dialog.value.open || saving.value || mode.value === 'detail' || !students.value.length) return
+  now.value = Date.now()
+  const action = mode.value
+  const lesson = detail.value
+  const url = '/lessons/' + lesson?.id
   saving.value = true
   formError.value = ''
   try {
-    const body = {
-      studentId: f.studentId,
-      date: f.date,
-      startTime: f.time || `${pad(f.hour)}:00`,
-      durationMinutes: f.duration,
-      recurrence: f.recurrence,
-      repeatUntil: f.recurrence === 'Weekly' && f.repeatUntil ? f.repeatUntil : null,
+    if (action === 'create') {
+      await api.post('/lessons', form.value)
+    } else if (action === 'move' && canMove(lesson) && startsAt(form.value) > now.value) {
+      await api.put(url, form.value)
+    } else if ((action === 'complete' && canComplete(lesson)) || (action === 'cancel' && canMove(lesson))) {
+      await api.put(url + '/' + action)
+    } else {
+      formError.value = 'Перенос и отмена доступны только до начала занятия. Для переноса выберите будущее время.'
+      return
     }
-    await api.post('/lessons', body)
-    createForm.value = null
-    await loadLessons()
-    flash('Урок создан')
+    if (!dialog.value) return
+    dialog.value.close()
+    selectDate(form.value.date, true)
+    notice.value = { create: 'Занятие создано', move: 'Занятие перенесено', cancel: 'Занятие отменено', complete: 'Занятие проведено' }[action]
+    clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(() => { notice.value = '' }, 3500)
   } catch (e) {
-    formError.value = errMsg(e, 'Не удалось создать урок')
+    formError.value = errMsg(e, 'Не удалось сохранить занятие. Проверьте расписание и повторите попытку.')
   } finally {
     saving.value = false
+    if (formError.value) nextTick(() => feedback.value?.focus())
   }
 }
 
-// ---------- действия ----------
-const detail = ref(null)
-
-function openDetail(l) {
-  detail.value = l
-}
-
-async function complete(l) {
-  try {
-    const { data } = await api.put(`/lessons/${l.id}/complete`)
-    Object.assign(l, data)
-    detail.value = null
-    flash('Отмечено проведённым')
-  } catch (e) {
-    error.value = errMsg(e, 'Не удалось отметить урок')
-  }
-}
-
-async function cancel(l) {
-  if (!confirm(`Отменить урок «${l.studentName} · ${fmtDateShort(new Date(l.date))} ${l.startTime}»?`)) return
-  try {
-    const { data } = await api.put(`/lessons/${l.id}/cancel`)
-    Object.assign(l, data)
-    detail.value = null
-    flash('Урок отменён')
-  } catch (e) {
-    error.value = errMsg(e, 'Не удалось отменить урок')
-  }
-}
-
-onMounted(async () => {
-  await Promise.all([loadLessons(), loadStudents()])
+let clock
+onMounted(() => {
+  media.addEventListener('change', updateSize)
+  clock = setInterval(() => { now.value = Date.now() }, 10000)
+  load()
+})
+onUnmounted(() => {
+  requestId++
+  clearTimeout(noticeTimer)
+  clearInterval(clock)
+  media.removeEventListener('change', updateSize)
 })
 </script>
 
 <style scoped>
+.calendar { font-variant-numeric: tabular-nums; }
+.controls, .period, .views, .strip { display: flex; align-items: center; }
+.controls { flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.zone { margin-left: auto; }
+.period { border-radius: var(--ef-radius-input); border: 1px solid var(--border); }
+.period label { position: relative; font-weight: 600; padding-block: 12px; text-align: center; }
+.period label:focus-within { outline: 2px solid var(--ef-color-focus); }
+.period input { position: absolute; inset: 0; opacity: 0; cursor: pointer; height: 100%; }
+.period .btn { border: none; font-size: 22px; min-width: 44px; }
+.views, .strip { background: var(--ef-color-canvas); border-radius: var(--ef-radius-input); padding: 4px; }
+.strip { margin-bottom: 12px; overflow-x: auto; }
+.strip .btn { display: grid; flex: 1; min-width: 44px; padding-inline: 0; }
+.views .btn, .strip .btn { border: none; background: transparent; }
+.btn[aria-pressed=true] { background: var(--ef-color-brand); color: white; }
 .grid {
   display: grid;
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+  border: solid var(--border);
+  border-width: 1px 0 0 1px;
+  border-radius: var(--ef-radius-input);
   overflow: hidden;
-  background: #fff;
 }
+.grid.daily { grid-template-columns: 52px minmax(0, 1fr); }
 .cell {
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  min-height: 44px;
-  padding: 4px;
+  border: solid var(--border);
+  border-width: 0 1px 1px 0;
+  min-height: 54px;
   position: relative;
+  padding: 3px;
 }
-.cell.head {
-  background: #fafafa;
-  font-size: 13px;
-  font-weight: 500;
-  text-align: center;
-  padding: 8px 4px;
-  min-height: 0;
-}
-.cell.head .date { color: var(--muted); font-weight: 400; }
-.cell.head.today { color: var(--accent); }
-.cell.head.today .date { color: var(--accent); }
-.cell.corner { background: #fafafa; }
-.cell.hourlabel {
-  color: var(--muted);
-  font-size: 12px;
-  text-align: right;
-  padding: 2px 8px 0 0;
-  min-height: 0;
-  background: #fafafa;
-}
-.cell.slot { cursor: pointer; }
-.cell.slot:hover::after {
-  content: "+";
-  position: absolute;
-  top: 2px; right: 6px;
-  color: #c3c9d1;
-  font-size: 14px;
-}
-.cell.slot.past { background: #fcfcfd; }
-.cell.slot.dragover { background: var(--accent-weak); }
-
+.head, .hour { background: var(--ef-color-canvas); font: inherit; }
+.head { font-weight: 600; color: inherit; }
+button.head, .add, .lesson { cursor: pointer; }
+.head[aria-current=date], button.head:hover { color: var(--accent); background: var(--ef-color-brand-soft); }
+.hour { color: var(--muted); font-size: 12px; text-align: center; padding-top: 6px; }
+.today { background: var(--ef-color-sidebar); }
+.add { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+.add:hover, .dragover { background: var(--ef-color-brand-soft); }
+.add:hover::after { content: '+'; color: var(--accent); font-size: 22px; }
 .lesson {
-  border-radius: 4px;
-  padding: 2px 6px;
-  margin-top: 2px;
+  position: relative;
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  border: none;
+  border-radius: var(--ef-radius-input);
+  padding: 8px;
+  text-align: left;
+  font: inherit;
   font-size: 12px;
-  line-height: 1.3;
-  cursor: grab;
-  border-left: 3px solid transparent;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  color: var(--ef-color-info);
+  background: var(--ef-color-event-blue);
+  overflow-wrap: anywhere;
 }
-.lesson:active { cursor: grabbing; }
-.lesson .lname { display: block; font-weight: 500; }
-.lesson .ltime { display: block; opacity: 0.75; font-size: 11px; }
-
-.lesson.st-scheduled { background: var(--st-scheduled-bg); color: var(--st-scheduled-fg); border-left-color: #9ca3af; }
-.lesson.st-pending   { background: var(--st-pending-bg);   color: var(--st-pending-fg);   border-left-color: #d4a72c; }
-.lesson.st-confirmed { background: var(--st-confirmed-bg); color: var(--st-confirmed-fg); border-left-color: #34a853; }
-.lesson.st-completed { background: var(--st-completed-bg); color: var(--st-completed-fg); border-left-color: #5c6bc0; }
-.lesson.st-cancelled { background: var(--st-cancelled-bg); color: var(--st-cancelled-fg); border-left-color: #ea867c; opacity: 0.75; text-decoration: line-through; }
+.lesson + .lesson { margin-top: 4px; }
+.lesson strong { color: var(--text); font-size: 14px; }
+.lesson[draggable=true] { cursor: grab; }
+.lesson:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.grid button:focus-visible { outline-offset: -2px; }
+.status-1 { color: var(--ef-color-warning); background: var(--ef-color-warning-bg); }
+.status-2 { color: var(--ef-color-success); background: var(--ef-color-event-mint); }
+.status-3 { color: var(--ef-color-completed); background: var(--ef-color-event-lavender); }
+.status-4 { color: var(--ef-color-danger); background: var(--ef-color-event-pink); }
+.daily .lesson { padding: 12px; font-size: 14px; }
+.modal { width: 480px; color: var(--text); border-radius: var(--ef-radius-card); box-shadow: var(--ef-shadow-overlay); }
+.modal::backdrop { background: rgb(33 29 46 / 35%); }
+.modal h2 { font-size: 21px; }
+.modal-actions { flex-wrap: wrap; }
+@media (max-width: 767px) {
+  .calendar { padding: 10px; }
+  .controls { gap: 8px; }
+  .period { flex: 1; justify-content: space-between; }
+  .zone { width: 100%; }
+  .modal { max-height: 90dvh; padding: 16px; }
+}
+@media (max-width: 369px) {
+  .strip { margin-inline: -26px; }
+}
 </style>
