@@ -153,7 +153,7 @@ const points = computed(() => '0,160 ' + series.value.map(({ n, sum }) =>
 .metric-label svg { width: 30px; flex: none; padding: 5px; border-radius: 8px; background: var(--accent-weak); color: var(--accent); }
 .panel > svg { display: block; width: 100%; height: 186px; margin-top: 12px; }
 .ticks { position: relative; height: 20px; }
-.ticks span { position: absolute; transform: translateX(-50%); }
+.ticks span { white-space: nowrap; position: absolute; transform: translateX(-50%); }
 summary { cursor: pointer; color: var(--accent); padding-top: 16px; min-height: 44px; }
 @media(max-width:1100px) {
   .columns { grid-template-columns: minmax(0,1fr); }

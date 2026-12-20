@@ -5,7 +5,7 @@ export function localDay(date = new Date()) {
 }
 
 export function money(rubles) {
-  return rubles.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) + ' ₽'
+  return rubles.toLocaleString('ru-RU', { minimumFractionDigits: Number.isInteger(rubles) ? 0 : 2, maximumFractionDigits: 2 }) + ' ₽'
 }
 
 export function summarize(lessons, now) {
