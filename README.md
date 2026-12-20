@@ -1,5 +1,7 @@
 # EduFlow
 
+Для закрытого показа с чистой базой выполните `bash scripts/demo.sh`.
+
 [Университетский MVP и сценарий демонстрации](docs/UNIVERSITY_MVP.md) · [Roadmap SaaS v1.2](docs/ROADMAP.md)
 
 [Сборка и проверки в GitHub Actions](docs/development/CI.md) · [Окружение Codex Cloud](docs/development/CODEX_ENVIRONMENT.md)
