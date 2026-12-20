@@ -36,7 +36,7 @@ onMounted(() => update())
 
 <template>
   <details class="panel booking">
-    <summary>Заявки и свободное время {{ loaded ? '· ' + requests.length + ' заявок' : '' }}</summary>
+    <summary>Заявки<span v-if="loaded"> ({{ requests.length }})</span> и свободное время</summary>
     <div class="row">
       <h2>Заявки</h2>
       <button class="btn" :disabled="busy" @click="update()">Обновить</button>

@@ -248,6 +248,7 @@ for (const width of [320, 390, 1280, 1440]) {
     })
     await page.goto('/schedule')
     await page.locator('summary').filter({ hasText: 'Заявки' }).click()
+    await expect(page.locator('.booking summary')).toHaveText('Заявки (1) и свободное время')
     await page.getByRole('button', { name: 'Добавить слот' }).click()
     await expect(page.getByText('Пн · 16:00 · 60 мин')).toBeVisible()
     expect(await page.locator('.booking').evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
