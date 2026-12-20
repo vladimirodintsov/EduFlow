@@ -26,12 +26,13 @@ async Task<object?> Sql(string sql, NpgsqlConnection? connection = null)
     return await command.ExecuteScalarAsync();
 }
 
-if (args[1] == "prepare")
+if (args[1] is "prepare" or "demo-init")
 {
     await Sql("CREATE DATABASE eduflow_a2");
     await using var fresh = await Connect("eduflow_a2");
     await Sql(File.ReadAllText("scripts/db/bootstrap.sql"), fresh);
     await fresh.CloseAsync();
+    if (args[1] == "demo-init") return;
     foreach (var database in new[] { "upgrade", "unmapped", "a4upgrade", "a5upgrade", "a6iso" })
     {
         await Sql($"CREATE DATABASE {database} TEMPLATE eduflow_a2");
@@ -87,6 +88,14 @@ if (args[1] == "prepare")
     await Sql("GRANT CREATE ON SCHEMA public TO eduflow_migrator", legacy);
     await Sql("""CREATE TABLE "Tutors" (id int primary key); INSERT INTO "Tutors" VALUES (42)""", legacy);
     await RejectDdl(legacy);
+    return;
+}
+
+if (args[1] == "demo-seed")
+{
+    await using var demo = await Connect("eduflow_a2");
+    await SmokeChecks.SeedAsync(demo, "anna@example.test");
+    await SmokeChecks.SeedAsync(demo, "boris@example.test");
     return;
 }
 
