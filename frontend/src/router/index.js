@@ -1,23 +1,33 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { getToken } from '../api/client'
+import { useAuthStore } from '../stores/auth'
 import LoginView from '../views/LoginView.vue'
-import StudentsView from '../views/StudentsView.vue'
-import ScheduleView from '../views/ScheduleView.vue'
+import SettingsView from '../views/SettingsView.vue'
+
+const publicRoutes = [
+  ['/login', 'login'], ['/register', 'register'], ['/forgot', 'forgot'], ['/verify', 'verify'],
+  ['/reset', 'reset'], ['/auth/callback', 'callback'], ['/auth/telegram', 'telegram-popup'],
+]
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/login', name: 'login', component: LoginView, meta: { public: true } },
-    { path: '/', redirect: '/schedule' },
-    { path: '/students', name: 'students', component: StudentsView },
-    { path: '/schedule', name: 'schedule', component: ScheduleView },
+    ...publicRoutes.map(([path, name]) => ({ path, name, component: LoginView, meta: { public: true } })),
+    { path: '/', redirect: '/settings' },
+    { path: '/settings', component: SettingsView },
+    { path: '/settings/security', component: SettingsView },
+    { path: '/settings/email/confirm', component: SettingsView },
+    { path: '/students', component: () => import('../views/StudentsView.vue'), meta: { workspace: true } },
+    { path: '/schedule', component: () => import('../views/ScheduleView.vue'), meta: { workspace: true } },
+    { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
 
-// Пустой токен или 401 (см. interceptor в api/client) — на экран логина
-router.beforeEach((to) => {
-  if (!to.meta.public && !getToken()) return { path: '/login' }
-  if (to.path === '/login' && getToken()) return { path: '/schedule' }
+router.beforeEach(async (to) => {
+  if (to.meta.public) return
+  const auth = useAuthStore()
+  try { await auth.ensure() } catch { return }
+  if (!auth.profile) return { name: 'login' }
+  if (to.meta.workspace && !auth.activeWorkspace) return '/settings'
 })
 
 export default router

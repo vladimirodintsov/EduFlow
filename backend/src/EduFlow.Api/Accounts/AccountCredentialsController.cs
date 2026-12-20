@@ -39,10 +39,21 @@ public sealed class AccountCredentialsController(AccountCredentials credentials,
         return Ok(new { authorizationUrl = telegram.Authorize(state, nonce, verifier) });
     }
 
-    // Telegram redirects here with a query string. A same-origin client reads it and completes via POST.
+    // Move the callback parameters to a fragment on the same-origin UI. Completion still requires POST.
     [HttpGet("telegram/callback")]
-    public IActionResult TelegramLanding() =>
-        Ok(new { method = "POST", csrf = "/api/v1/auth/csrf" });
+    public IActionResult TelegramLanding()
+    {
+        if (!AccountBrowser.WantsHtml(Request))
+            return Ok(new { method = "POST", csrf = "/api/v1/auth/csrf" });
+        var fragment = QueryString.Create(new Dictionary<string, string?>
+        {
+            ["code"] = Request.Query["code"].ToString(),
+            ["state"] = Request.Query["state"].ToString()
+        }).Value![1..];
+        // RedirectResultExecutor logs its destination, which contains the OAuth parameters here.
+        Response.Headers.Location = "/auth/callback#" + fragment;
+        return StatusCode(StatusCodes.Status302Found);
+    }
 
     [HttpPost("telegram/callback")]
     public async Task<IActionResult> TelegramComplete(TelegramCompleteRequest request, CancellationToken ct)
@@ -114,7 +125,9 @@ public sealed class AccountCredentialsController(AccountCredentials credentials,
     }
 
     [HttpGet("methods/email/confirm")]
-    public IActionResult EmailLanding() => Ok(new { method = "POST", csrf = "/api/v1/auth/csrf" });
+    public IActionResult EmailLanding() => AccountBrowser.WantsHtml(Request)
+        ? Redirect("/settings/email/confirm")
+        : Ok(new { method = "POST", csrf = "/api/v1/auth/csrf" });
 
     [Authorize(AuthenticationSchemes = AccountAuthentication.SchemeName)]
     [HttpPost("methods/email/confirm")]
