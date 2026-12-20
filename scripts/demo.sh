@@ -7,7 +7,12 @@ case ${1:---offline} in
   --telegram) mode=telegram ;;
   *) echo 'Usage: bash scripts/demo.sh [--offline|--telegram]' >&2; exit 2 ;;
 esac
-if [[ $(uname -s) == Darwin ]]; then
+web_host=127.0.0.1
+if [[ ${EDUFLOW_DEMO_IMAGE:-} == 1 && -e /.dockerenv ]]; then
+  umask 077
+  venv=/opt/bot
+  web_host=0.0.0.0
+elif [[ $(uname -s) == Darwin ]]; then
   umask 077
   export PATH="$HOME/.dotnet:$(brew --prefix postgresql@16)/bin:$(brew --prefix node@24)/bin:$(brew --prefix openssl@3)/bin:$(brew --prefix python@3.12)/bin:$PATH"
   DOTNET_ROOT=$(dotnet --list-sdks | awk '/^10[.]/{print $2}' | tail -1 | tr -d '[]')
@@ -23,8 +28,10 @@ else
   source scripts/codex/setup.sh
 fi
 export TZ=UTC PYTHONDONTWRITEBYTECODE=1
-dotnet build backend/EduFlow.sln --no-restore 9>&-
-(cd frontend && npm run build)
+if [[ $web_host == 127.0.0.1 ]]; then
+  dotnet build backend/EduFlow.sln --no-restore 9>&-
+  (cd frontend && npm run build)
+fi
 run=$(mktemp -d /tmp/eduflow-demo.XXXXXXXX)
 echo "Demo directory: $run"
 api='' web=''
@@ -85,11 +92,11 @@ fi
    import {readFileSync} from "node:fs"
    const dir = process.argv[1]
    await preview({configFile:false, preview:{
-     host:"127.0.0.1", port:15175, strictPort:true,
+     host:process.argv[2], port:15175, strictPort:true,
      https:{key:readFileSync(dir+"/demo.key"),cert:readFileSync(dir+"/demo.crt")},
      proxy:{"/api":process.env.API_BASE_URL}
    }})
- ' "$run"
+ ' "$run" "$web_host"
 ) >"$run/web.log" 2>&1 & web=$!
 for i in {1..90}; do
   kill -0 "$api" "$web"

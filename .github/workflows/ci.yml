@@ -89,3 +89,17 @@ jobs:
               echo '~~~'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  docker-demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Start local demo and exercise aiogram without Telegram credentials
+        shell: bash
+        run: |
+          docker compose -f compose.demo.yaml build demo
+          printf '/start\nq\n' | docker compose -f compose.demo.yaml run --rm -T --service-ports demo --offline | tee "$RUNNER_TEMP/demo.log"
+          grep -F 'Доступ не найден' "$RUNNER_TEMP/demo.log"

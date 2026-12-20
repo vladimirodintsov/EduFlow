@@ -1,6 +1,6 @@
 # EduFlow
 
-Для закрытого показа с чистой базой выполните `bash scripts/demo.sh`.
+Для запуска без Docker с чистой базой выполните `bash scripts/demo.sh`.
 
 [Университетский MVP и сценарий демонстрации](docs/UNIVERSITY_MVP.md) · [Roadmap SaaS v1.2](docs/ROADMAP.md)
 
