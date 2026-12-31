@@ -1,3 +1,4 @@
+using Npgsql;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -11,11 +12,11 @@ internal sealed partial class TenantChecks
     private async Task BotChecks(HttpClient first, HttpClient second, HttpClient bot, Fixture a, Fixture b)
     {
         int next = 0;
-        async Task<JsonElement> Update(string action, long chat = 71, int? id = null, string? nonce = null,
-            HttpStatusCode status = HttpStatusCode.OK, string kind = "update", string key = BotKey, long offset = 0)
+        async Task<JsonElement> Post(string kind, object payload, HttpStatusCode status = HttpStatusCode.OK,
+            string? nonce = null, string key = BotKey, long offset = 0)
         {
             var path = "/internal/bot/" + kind;
-            var body = JsonSerializer.SerializeToUtf8Bytes(new { updateId = id ?? ++next, chatId = chat, fromId = chat, action });
+            var body = JsonSerializer.SerializeToUtf8Bytes(payload);
             using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new ByteArrayContent(body) };
             var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds() + offset;
             nonce ??= Guid.NewGuid().ToString("N");
@@ -27,6 +28,33 @@ internal sealed partial class TenantChecks
             using var response = await bot.SendAsync(request);
             Check(response.StatusCode == status, $"signed {kind} returned {response.StatusCode}");
             return status == HttpStatusCode.OK ? await response.Content.ReadFromJsonAsync<JsonElement>() : default;
+        }
+
+        Task<JsonElement> Claim() => Post("deliveries/claim", new { });
+        Task<JsonElement> Finish(JsonElement task, string result = "sent", HttpStatusCode status = HttpStatusCode.OK,
+            int retryAfter = 0) => Post("deliveries/ack", new {
+                id = task.GetProperty("id"), token = task.GetProperty("token"), result, retryAfter }, status);
+
+        async Task<JsonElement> Update(string action, long chat = 71, int? id = null, string? nonce = null,
+            HttpStatusCode status = HttpStatusCode.OK, string kind = "updates", string key = BotKey, long offset = 0)
+        {
+            var updateId = id ?? ++next;
+            var ack = await Post(kind, new { updateId, chatId = chat, fromId = chat, action }, status, nonce, key, offset);
+            if (status != HttpStatusCode.OK) return default;
+            if (kind == "updates") Check(ack.GetProperty("updateId").GetInt32() == updateId, "ack correlation");
+            var tasks = await Claim();
+            foreach (var task in tasks.EnumerateArray()) await Finish(task);
+            if (kind == "reminders")
+            {
+                var all = tasks.EnumerateArray().ToList();
+                while ((tasks = await Claim()).GetArrayLength() != 0)
+                {
+                    all.Add(tasks[0]);
+                    await Finish(tasks[0]);
+                }
+                return JsonSerializer.SerializeToElement(all);
+            }
+            return tasks.GetArrayLength() == 0 ? default : tasks[0];
         }
 
         static string Button(JsonElement screen, int index = 0) =>
@@ -51,7 +79,24 @@ internal sealed partial class TenantChecks
         await Expect(first, HttpMethod.Delete, Link(a), HttpStatusCode.NoContent);
         Check(Count(await Update(revoked)) == 0, "revoked invite");
         var invite = await Issue(first, a);
-        var menu = await Update(invite);
+        // Fail after ResolveInviteAsync has saved the binding inside the workspace transaction.
+        await Execute(admin, "REVOKE INSERT ON ef.bot_outbox FROM eduflow_queue");
+        try
+        {
+            await Update(invite, id: 400);
+            throw new InvalidOperationException("Missing enqueue failure");
+        }
+        catch (PostgresException ex) when (ex.SqlState == "42501") { }
+        finally
+        {
+            await Execute(admin, "GRANT INSERT ON ef.bot_outbox TO eduflow_queue");
+        }
+        await SqlIs(admin, $"""
+            SELECT "TelegramChatId" IS NULL AND NOT EXISTS
+                (SELECT FROM ef.bot_inbox WHERE event_key='u:400')
+            FROM "Students" WHERE "Id"='{a.Student}'
+            """, "binding and inbox roll back together");
+        var menu = await Update(invite, id: 400);
         Check(Count(menu) == 3 && Count(await Update(invite, 72)) == 0, "single use");
         await Expect(first, HttpMethod.Post, Link(a), HttpStatusCode.NotFound);
         await Update(await Issue(second, b));
@@ -68,7 +113,7 @@ internal sealed partial class TenantChecks
         var request = pending.Single().GetProperty("lessonId").GetGuid();
         await Expect(second, HttpMethod.Put, $"/api/v1/requests/{request}?approve=true", HttpStatusCode.NotFound);
         await Expect(first, HttpMethod.Put, $"/api/v1/requests/{request}?approve=false", HttpStatusCode.OK);
-        await Update(send, id: 500);
+        Check((await Update(send, id: 500)).ValueKind == JsonValueKind.Undefined, "duplicate has no delivery");
         Check((await Read<JsonElement[]>(first, "/api/v1/requests")).Length == 0, "duplicate after rejection");
         await Update(send);
         var item = (await Read<JsonElement[]>(first, "/api/v1/requests")).Single();
@@ -95,6 +140,52 @@ internal sealed partial class TenantChecks
         Check(reminders.EnumerateArray().Any(x => x.GetProperty("chatId").GetInt64() == 71 &&
             x.GetProperty("text").GetString()!.Contains(soon.ToString("HH:mm"))), "reminder to linked chat");
         Check((await Update("poll", kind: "reminders")).GetArrayLength() == 0, "no repeat reminders");
+        var invalid = await Post("updates", new { updateId = 909, chatId = 71, fromId = 72, action = "start" });
+        Check(invalid.GetProperty("ack").GetString() == "rejected", "mismatched sender rejected");
+        var payload = new { updateId = 910, chatId = 71, fromId = 71, action = "start", tenantId = Guid.NewGuid() };
+        var replies = await Task.WhenAll(Post("updates", payload), Post("updates", payload));
+        Check(replies[0].ToString() == replies[1].ToString(), "same durable ack");
+        var claims = await Task.WhenAll(Claim(), Claim());
+        var leased = claims.SelectMany(x => x.EnumerateArray()).Single();
+        Check(Count(leased) == 2, "payload cannot choose workspace");
+        var taskId = leased.GetProperty("id").GetGuid();
+        await Execute(admin, $"UPDATE ef.bot_outbox SET lease_until=now() WHERE id='{taskId}'");
+        var again = (await Claim())[0];
+        Check(again.GetProperty("id").GetGuid() == taskId, "send without ack redelivered");
+        await Finish(leased, status: HttpStatusCode.Conflict);
+        await Finish(again, "limited", retryAfter: 90);
+        await SqlIs(admin, $"SELECT due_at>now()+interval '80 seconds' FROM ef.bot_outbox WHERE id='{taskId}'", "429");
+        for (var attempt = 3; attempt <= 8; attempt++)
+        {
+            await Execute(admin, $"UPDATE ef.bot_outbox SET due_at=now() WHERE id='{taskId}'");
+            await Finish((await Claim())[0], "retry");
+        }
+        await SqlIs(admin, $"SELECT status='Dead' AND attempts=8 FROM ef.bot_outbox WHERE id='{taskId}'", "retry limit");
+        await Post("updates", payload with { updateId = 911 });
+        var sentOnce = (await Claim())[0];
+        await Finish(sentOnce);
+        await Finish(sentOnce);
+        Check((await Claim()).GetArrayLength() == 0, "lost ack response is safe");
+        await Post("updates", payload with { updateId = 912 });
+        await Finish((await Claim())[0], "blocked");
+        await Post("updates", payload with { updateId = 913 });
+        Check((await Claim()).GetArrayLength() == 0, "blocked recipient suppressed");
+        await using var runtime = new NpgsqlConnection(Connection("eduflow_runtime"));
+        await runtime.OpenAsync();
+        await Denied(runtime, "SELECT ef.bot_record('u:999','accepted')", "no unscoped inbox write");
+        await Denied(runtime, "SELECT * FROM ef.bot_inbox", "private inbox");
+        await Denied(runtime, "SELECT payload FROM ef.bot_outbox", "private payload");
+        await Denied(runtime, "SELECT * FROM ef.bot_take(NULL)", "private queue");
+        await SqlIs(runtime, "SELECT count(id)=0 FROM ef.bot_outbox", "no unscoped metadata");
+        foreach (var owner in new[] { a, b })
+        {
+            await using var tx = await runtime.BeginTransactionAsync();
+            await SetScope(runtime, tx, owner.Tenant);
+            await SqlIs(runtime, $"SELECT count(id)>0 AND bool_and(tenant_id='{owner.Tenant}') FROM ef.bot_outbox",
+                "only own outbox metadata", tx);
+            await tx.RollbackAsync();
+        }
+        Console.WriteLine("T0 transport, lease recovery and isolation checks passed.");
         Console.WriteLine("MVP bot HTTP and isolation checks passed.");
     }
 }

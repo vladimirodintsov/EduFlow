@@ -39,6 +39,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Accounts: "Host=postgres;Port=5432;Database=eduflow_a2;Username=eduflow_accounts;Password=local-accounts"
+      ConnectionStrings__Bot: "Host=postgres;Port=5432;Database=eduflow_a2;Username=eduflow_bot;Password=local-bot"
       ConnectionStrings__Default: "Host=postgres;Port=5432;Database=eduflow_a2;Username=eduflow_runtime;Password=local-runtime"
     ports:
       - "5000:8080"

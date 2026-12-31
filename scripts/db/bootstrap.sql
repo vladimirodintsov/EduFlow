@@ -23,3 +23,8 @@ GRANT USAGE ON SCHEMA public TO eduflow_accounts;
 CREATE ROLE eduflow_workspace NOLOGIN NOINHERIT;
 GRANT eduflow_workspace TO eduflow_migrator WITH INHERIT FALSE;
 GRANT USAGE ON SCHEMA public TO eduflow_workspace;
+
+-- T0: also provision these roles before upgrading an existing MVP database.
+CREATE ROLE eduflow_queue NOLOGIN NOINHERIT;
+GRANT eduflow_queue TO eduflow_migrator WITH INHERIT FALSE;
+CREATE ROLE eduflow_bot LOGIN NOINHERIT;
