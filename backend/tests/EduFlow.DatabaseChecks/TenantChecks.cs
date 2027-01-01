@@ -39,6 +39,8 @@ internal sealed partial class TenantChecks(NpgsqlConnection admin)
         var keyFile = Path.Combine(admin.Host!, "bot.key");
         await File.WriteAllTextAsync(keyFile, BotKey);
         Environment.SetEnvironmentVariable("Bot__KeyFile", keyFile);
+        Environment.SetEnvironmentVariable("ConnectionStrings__Bot", Connection("eduflow_bot"));
+        Environment.SetEnvironmentVariable("ConnectionStrings__BotJob", Connection("eduflow_bot_job"));
         Environment.SetEnvironmentVariable("Bot__Username", "eduflow_demo_bot");
         using var baseFactory = new WebApplicationFactory<AccountsController>();
         using var factory = baseFactory.WithWebHostBuilder(host =>
