@@ -104,6 +104,20 @@ if (args[1] is "smoke-seed" or "smoke-job")
     return;
 }
 
+if (args[1] == "snapshot")
+{
+    await using var fixture = await Connect("a6iso");
+    foreach (var table in new[] { "ef.audit", "ef.bot_inbox", "ef.bot_outbox", "\"Students\"", "\"AccountSessions\"" })
+    {
+        var digest = await Sql($"SELECT count(*) || ':' || md5(string_agg(to_jsonb(t)::text, ',' ORDER BY to_jsonb(t)::text)) FROM {table} t", fixture);
+        Console.WriteLine(digest ?? throw new Exception("Missing snapshot"));
+    }
+    await using var restoredRuntime = await Connect("a6iso", "eduflow_runtime");
+    if (await Sql("""SELECT count(*) FROM "Students" """, restoredRuntime) is not 0L)
+        throw new Exception("Restore RLS check failed");
+    return;
+}
+
 if (args[1] == "tenant")
 {
     await using var fixture = await Connect("a6iso");

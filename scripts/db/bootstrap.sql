@@ -29,3 +29,8 @@ CREATE ROLE eduflow_queue NOLOGIN NOINHERIT;
 GRANT eduflow_queue TO eduflow_migrator WITH INHERIT FALSE;
 CREATE ROLE eduflow_bot LOGIN NOINHERIT;
 CREATE ROLE eduflow_bot_job LOGIN NOINHERIT;
+
+-- A8. Grant operator temporarily to individual logins only.
+CREATE ROLE eduflow_ops_owner NOLOGIN NOINHERIT;
+GRANT eduflow_ops_owner TO eduflow_migrator WITH INHERIT FALSE;
+CREATE ROLE eduflow_operator NOLOGIN;

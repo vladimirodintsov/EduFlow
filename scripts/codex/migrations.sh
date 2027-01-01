@@ -28,7 +28,7 @@ dotnet "$checks" "$run" accounts
 migrate a5upgrade
 dotnet "$checks" "$run" telegram
 migrate a6iso
-dotnet "$checks" "$run" tenant
+dotnet "$checks" "$run" tenant 2>&1 | tee "$run/tenant.log"
 if migrate unmapped >"$run/unmapped.log" 2>&1; then
   echo "Unexpected unmapped migration success" >&2
   exit 1

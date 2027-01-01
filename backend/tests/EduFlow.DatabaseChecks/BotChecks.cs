@@ -258,6 +258,10 @@ internal sealed partial class TenantChecks
                 "only own outbox metadata", tx);
             await tx.RollbackAsync();
         }
+        var rotated = "synthetic-rotated-key-0123456789abcdef";
+        await File.WriteAllTextAsync(Path.Combine(admin.Host!, "bot.key"), rotated);
+        await Post("deliveries/claim", new { }, HttpStatusCode.Unauthorized);
+        await Post("deliveries/claim", new { }, key: rotated);
         Console.WriteLine("T0 transport, lease recovery and isolation checks passed.");
         Console.WriteLine("MVP bot HTTP and isolation checks passed.");
     }

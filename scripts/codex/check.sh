@@ -36,6 +36,7 @@ initdb -D "$run/db" -U ef --auth-local=trust --auth-host=reject --locale=C -E UT
 pg_ctl -D "$run/db" -l "$run/postgres.log" -o "-h '' -k '$run'" -w start
 bash scripts/codex/migrations.sh "$run"
 checks=backend/tests/EduFlow.DatabaseChecks/bin/Debug/net10.0/EduFlow.DatabaseChecks.dll
+bash scripts/codex/restore-drill.sh "$run" "$checks"
 dotnet "$checks" "$run" smoke-seed
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
   -addext 'subjectAltName=IP:127.0.0.1' -keyout "$run/api.key" -out "$run/api.crt" >"$run/tls.log" 2>&1
@@ -72,3 +73,7 @@ curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:15173/ >/dev/null
 kill -0 "$web" "$api"
 NO_PROXY=127.0.0.1 no_proxy=127.0.0.1 API="$url" SMOKE_CLUSTER="$run" SMOKE_CHECKS="$checks" \
   python3 scripts/smoke_test.py | tee "$run/smoke.log"
+if grep -qF 'synthetic-test-key-0123456789abcdef' "$run"/*.log; then
+  echo "A8 secret detected" >&2
+  exit 1
+fi
