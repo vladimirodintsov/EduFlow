@@ -1,0 +1,11 @@
+name: eduflow-demo
+services:
+  demo:
+    build:
+      context: .
+      dockerfile: scripts/demo.Dockerfile
+    init: true
+    stdin_open: true
+    tty: true
+    ports:
+      - "127.0.0.1:15175:15175"

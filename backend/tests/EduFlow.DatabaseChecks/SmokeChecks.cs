@@ -14,16 +14,16 @@ internal static class SmokeChecks
     internal const string Password = "synthetic smoke purple moon";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    internal static async Task SeedAsync(NpgsqlConnection admin)
+    internal static async Task SeedAsync(NpgsqlConnection admin, string email = Email)
     {
         await using var command = new NpgsqlCommand("""
             INSERT INTO "Users" ("Id", "Email", "NormalizedEmail", "EmailConfirmed", "PasswordHash", "SecurityStamp", "State")
             VALUES (@id, @email, @normalized, true, @hash, @stamp, 'Active')
             """, admin);
-        var user = new User { Id = Guid.NewGuid(), Email = Email };
+        var user = new User { Id = Guid.NewGuid(), Email = email };
         command.Parameters.AddWithValue("id", user.Id);
-        command.Parameters.AddWithValue("email", Email);
-        command.Parameters.AddWithValue("normalized", Email.ToUpperInvariant());
+        command.Parameters.AddWithValue("email", email);
+        command.Parameters.AddWithValue("normalized", email.ToUpperInvariant());
         command.Parameters.AddWithValue("hash", new PasswordHasher<User>().HashPassword(user, Password));
         command.Parameters.AddWithValue("stamp", AccountSecret.Generate());
         await command.ExecuteNonQueryAsync();
