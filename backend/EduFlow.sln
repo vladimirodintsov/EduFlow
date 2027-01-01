@@ -21,6 +21,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EduFlow.Migrator", "src\Edu
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EduFlow.DatabaseChecks", "tests\EduFlow.DatabaseChecks\EduFlow.DatabaseChecks.csproj", "{830E3D70-B9C4-4FE0-802E-DF95FF3EEEA4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "EduFlow.Ops", "src\EduFlow.Ops\EduFlow.Ops.csproj", "{4CD42367-3F12-46C2-9F7C-CFB99E7053C9}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +57,10 @@ Global
 		{830E3D70-B9C4-4FE0-802E-DF95FF3EEEA4}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{830E3D70-B9C4-4FE0-802E-DF95FF3EEEA4}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{830E3D70-B9C4-4FE0-802E-DF95FF3EEEA4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4CD42367-3F12-46C2-9F7C-CFB99E7053C9}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4CD42367-3F12-46C2-9F7C-CFB99E7053C9}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4CD42367-3F12-46C2-9F7C-CFB99E7053C9}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4CD42367-3F12-46C2-9F7C-CFB99E7053C9}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -67,5 +73,6 @@ Global
 		{4EAA45A4-BFF6-4C62-802B-EFF42658CD10} = {4BF04963-B181-44FC-863B-0B9E7DCF66DD}
 		{42400649-79C9-4F58-B2BF-15B35207BD4A} = {A8375620-B89E-423D-A022-841A3E3C3101}
 		{830E3D70-B9C4-4FE0-802E-DF95FF3EEEA4} = {4BF04963-B181-44FC-863B-0B9E7DCF66DD}
+		{4CD42367-3F12-46C2-9F7C-CFB99E7053C9} = {A8375620-B89E-423D-A022-841A3E3C3101}
 	EndGlobalSection
 EndGlobal

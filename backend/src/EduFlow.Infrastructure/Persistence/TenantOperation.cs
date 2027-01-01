@@ -50,7 +50,11 @@ public sealed class TenantOperation(AppDbContext db, AccountsDbContext accounts,
             return WorkspaceResult.Forbidden;
 
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_catalog.set_config('app.tenant_id', {membership.TenantId.ToString()}, true)", ct);
+            $"""
+            SELECT pg_catalog.set_config('app.tenant_id', {membership.TenantId.ToString()}, true),
+                   pg_catalog.set_config('app.actor', {userId.ToString()}, true),
+                   pg_catalog.set_config('app.trace', {correlationId}, true)
+            """, ct);
         db.TenantContext = new(membership.TenantId, userId, memberId, MemberRole.Owner, source, correlationId);
         try
         {

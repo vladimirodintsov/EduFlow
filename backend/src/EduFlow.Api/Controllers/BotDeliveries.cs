@@ -60,6 +60,7 @@ public sealed partial class BotController
     {
         var token = RandomNumberGenerator.GetBytes(32);
         var hash = SHA256.HashData(token);
+        await queue.Database.ExecuteSqlRawAsync("SELECT ef.heartbeat()", ct);
         var lease = await queue.Database.SqlQuery<Lease>($"SELECT * FROM ef.bot_take({hash})")
             .SingleOrDefaultAsync(ct);
         if (lease?.Body == null) return Ok(Array.Empty<object>());

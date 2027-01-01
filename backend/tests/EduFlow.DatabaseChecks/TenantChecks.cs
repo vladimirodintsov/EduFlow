@@ -157,6 +157,7 @@ internal sealed partial class TenantChecks(NpgsqlConnection admin)
         await Expect(second, HttpMethod.Get, $"{Students}/{b.Student}", HttpStatusCode.OK);
         await Expect(first, HttpMethod.Post, "/api/v1/auth/logout", HttpStatusCode.NoContent, new { });
         await Expect(first, HttpMethod.Get, Students, HttpStatusCode.Unauthorized);
+        await OperationsChecks(b, second);
         Console.WriteLine($"A6 tenant isolation checks passed. Assertions: {passed}.");
 
         HttpClient NewClient() => factory.CreateClient(new WebApplicationFactoryClientOptions

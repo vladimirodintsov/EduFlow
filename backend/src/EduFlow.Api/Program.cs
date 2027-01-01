@@ -72,6 +72,9 @@ app.Use(async (context, next) =>
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
     }
     await next();
+    if (context.Response.StatusCode >= 400)
+        app.Logger.LogWarning("Audit HTTP {Status} endpoint {Endpoint} trace {Trace}",
+            context.Response.StatusCode, context.GetEndpoint()?.DisplayName, context.TraceIdentifier);
 });
 app.UseCors();
 app.UseRateLimiter();
