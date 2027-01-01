@@ -77,7 +77,9 @@ public sealed partial class BotController(AppDbContext db, TenantOperation opera
         var chat = input.ChatId;
         var invite = !reminders && Regex.IsMatch(input.Action, @"\Ainv_[a-zA-Z0-9_-]{43}\z");
         var digest = invite ? CoreService.InviteHash(input.Action[4..]) : "";
-        var routes = await db.Database.SqlQuery<RouteInfo>(
+        var jobDb = HttpContext.RequestServices.GetRequiredService<BotJobDb>();
+        var jobs = ActivatorUtilities.CreateInstance<TenantOperation>(HttpContext.RequestServices, jobDb);
+        var routes = await jobDb.Database.SqlQuery<RouteInfo>(
             $"SELECT * FROM ef.bot_jobs({chat}, {digest}, {reminders})").ToListAsync(ct);
         var teachers = new List<Button>();
         var bindings = new List<Binding>();
@@ -85,10 +87,10 @@ public sealed partial class BotController(AppDbContext db, TenantOperation opera
         foreach (var route in routes)
         {
             var job = new WorkspaceJob(route.TenantId, route.UserId, route.MemberId, HttpContext.TraceIdentifier);
-            await operation.RunJobAsync(job, async () =>
+            await jobs.RunJobAsync(job, async () =>
             {
-                if (!reminders && !await Record(db, source, ct)) return false;
-                var core = new CoreService(db, db.TenantContext!);
+                if (!reminders && !await Record(jobDb, source, ct)) return false;
+                var core = new CoreService(jobDb, jobDb.TenantContext!);
                 var tutor = await core.GetTutorAsync();
                 var tenant = tutor.Member.Tenant;
                 var title = $"{tutor.Name} · {tenant.Zone}";
@@ -97,10 +99,10 @@ public sealed partial class BotController(AppDbContext db, TenantOperation opera
                     foreach (var item in await core.GetDueRemindersAsync(DateTime.UtcNow))
                     {
                         await core.MarkReminderSentAsync(item.LessonId, item.HoursBefore);
-                        var lesson = await db.Lessons.SingleAsync(x => x.Id == item.LessonId, ct);
-                        var version = db.Entry(lesson).Property<long>("Version").CurrentValue;
+                        var lesson = await jobDb.Lessons.SingleAsync(x => x.Id == item.LessonId, ct);
+                        var version = jobDb.Entry(lesson).Property<long>("Version").CurrentValue;
                         var message = new Screen($"{title}\nНапоминание о занятии · {item.Date:dd.MM} в {item.StartTime}", []);
-                        await Enqueue(db, null, $"lesson:{lesson.Id}:{version}:{item.HoursBefore}:{lesson.StudentId}",
+                        await Enqueue(jobDb, null, $"lesson:{lesson.Id}:{version}:{item.HoursBefore}:{lesson.StudentId}",
                             new(item.ChatId, message, [new(route, lesson.StudentId)], lesson.Id, version), ct);
                     }
                     return true;
@@ -196,7 +198,7 @@ public sealed partial class BotController(AppDbContext db, TenantOperation opera
                     }
                 }
                 if (screen == null) return false;
-                await Enqueue(db, source, source, new(chat, screen, [new(route, student.Id)]), ct);
+                await Enqueue(jobDb, source, source, new(chat, screen, [new(route, student.Id)]), ct);
                 return true;
             }, ct);
             if (screen != null) break;
@@ -205,13 +207,12 @@ public sealed partial class BotController(AppDbContext db, TenantOperation opera
         if (screen == null)
         {
             await using var transaction = await queue.Database.BeginTransactionAsync(ct);
-            if (await Record(queue, source, ct, input.Action == "start" ? "accepted" : "rejected"))
+            var result = bindings.Count > 0 && input.Action == "start" ? "accepted" : "rejected";
+            if (await Record(queue, source, ct, result) && bindings.Count > 0)
             {
                 var fallback = input.Action == "unknown"
                     ? new Screen("Не понял команду. Напиши /start.", [])
-                    : new Screen(teachers.Count == 0
-                    ? "Доступ не найден. Попросите преподавателя прислать новое приглашение."
-                    : input.Action == "start" ? "Выберите преподавателя" : "Действие недоступно. Выберите преподавателя.", teachers);
+                    : new Screen(input.Action == "start" ? "Выберите преподавателя" : "Действие недоступно. Выберите преподавателя.", teachers);
                 await Enqueue(queue, source, source, new(chat, fallback, bindings), ct);
             }
             await transaction.CommitAsync(ct);

@@ -28,3 +28,4 @@ GRANT USAGE ON SCHEMA public TO eduflow_workspace;
 CREATE ROLE eduflow_queue NOLOGIN NOINHERIT;
 GRANT eduflow_queue TO eduflow_migrator WITH INHERIT FALSE;
 CREATE ROLE eduflow_bot LOGIN NOINHERIT;
+CREATE ROLE eduflow_bot_job LOGIN NOINHERIT;

@@ -22,7 +22,11 @@ builder.Services.AddDbContext<AppDbContext>(o => DatabaseOptions.Configure(o, co
 builder.Services.AddDbContext<AccountsDbContext>(o => DatabaseOptions.Configure(o, accountsConn ??
     throw new InvalidOperationException("Set ConnectionStrings__Accounts for the separate Accounts role.")));
 if (builder.Configuration.GetConnectionString("Bot") is { } botConnection)
+{
     builder.Services.AddDbContext<DeliveryDb>(o => DatabaseOptions.Configure(o, botConnection));
+    builder.Services.AddDbContext<BotJobDb>(o => DatabaseOptions.Configure(o,
+        builder.Configuration.GetConnectionString("BotJob") ?? throw new InvalidOperationException("Set ConnectionStrings__BotJob.")));
+}
 builder.Services.AddScoped<TenantOperation>();
 builder.Services.AddScoped<WorkspaceScopeFilter>();
 builder.Services.AddAuthorization(options => options.AddPolicy(WorkspaceHttp.SessionPolicy, policy =>
@@ -47,7 +51,10 @@ using (var scope = app.Services.CreateScope())
 
     await DatabaseOptions.RequireRoleAsync(db, "eduflow_runtime");
     if (scope.ServiceProvider.GetService<DeliveryDb>() is { } delivery)
+    {
         await DatabaseOptions.RequireRoleAsync(delivery, "eduflow_bot");
+        await DatabaseOptions.RequireRoleAsync(scope.ServiceProvider.GetRequiredService<BotJobDb>(), "eduflow_bot_job");
+    }
     await DatabaseOptions.RequireRoleAsync(scope.ServiceProvider.GetRequiredService<AccountsDbContext>(), "eduflow_accounts");
 }
 

@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace EduFlow.Api.Controllers;
 
 public sealed class DeliveryDb(DbContextOptions<DeliveryDb> options) : DbContext(options);
+public sealed class BotJobDb(DbContextOptions<BotJobDb> options) : AppDbContext(options);
 
 public sealed partial class BotController
 {
@@ -26,6 +27,7 @@ public sealed partial class BotController
 
     private async Task<bool> Current(Guid? tenant, Delivery delivery, CancellationToken ct)
     {
+        if (delivery.ChatId <= 0 || delivery.Bindings is not { Count: > 0 }) return false;
         foreach (var binding in delivery.Bindings)
         {
             var route = binding.Route;

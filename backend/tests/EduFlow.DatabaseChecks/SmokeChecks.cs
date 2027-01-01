@@ -47,6 +47,8 @@ internal static class SmokeChecks
         await reader.DisposeAsync();
 
         var domainOptions = new DbContextOptionsBuilder<AppDbContext>();
+        if (input.GetProperty("command").GetString() == "resolve-invite")
+            runtime = new NpgsqlConnectionStringBuilder(runtime) { Username = "eduflow_bot_job" }.ConnectionString;
         DatabaseOptions.Configure(domainOptions, runtime);
         await using var domain = new AppDbContext(domainOptions.Options);
         var accountOptions = new DbContextOptionsBuilder<AccountsDbContext>();

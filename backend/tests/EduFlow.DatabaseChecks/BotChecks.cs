@@ -77,7 +77,7 @@ internal sealed partial class TenantChecks
         await Update("start", nonce: nonce, status: HttpStatusCode.Unauthorized);
         var revoked = await Issue(first, a);
         await Expect(first, HttpMethod.Delete, Link(a), HttpStatusCode.NoContent);
-        Check(Count(await Update(revoked)) == 0, "revoked invite");
+        Check((await Update(revoked)).ValueKind == JsonValueKind.Undefined, "revoked invite");
         var invite = await Issue(first, a);
         // Fail after ResolveInviteAsync has saved the binding inside the workspace transaction.
         await Execute(admin, "REVOKE INSERT ON ef.bot_outbox FROM eduflow_queue");
@@ -97,12 +97,12 @@ internal sealed partial class TenantChecks
             FROM "Students" WHERE "Id"='{a.Student}'
             """, "binding and inbox roll back together");
         var menu = await Update(invite, id: 400);
-        Check(Count(menu) == 3 && Count(await Update(invite, 72)) == 0, "single use");
+        Check(Count(menu) == 3 && (await Update(invite, 72)).ValueKind == JsonValueKind.Undefined, "single use");
         await Expect(first, HttpMethod.Post, Link(a), HttpStatusCode.NotFound);
         await Update(await Issue(second, b));
         Check(Count(await Update("start")) == 2, "one student with two teachers");
         var slots = Button(menu, 1);
-        Check(Count(await Update(slots, 72)) == 0, "foreign chat callback");
+        Check((await Update(slots, 72)).ValueKind == JsonValueKind.Undefined, "foreign chat callback");
         var preview = await Update(Button(await Update(slots)));
         var send = Button(preview);
         var sent = await Update(send, id: 500);
@@ -166,12 +166,85 @@ internal sealed partial class TenantChecks
         await Finish(sentOnce);
         await Finish(sentOnce);
         Check((await Claim()).GetArrayLength() == 0, "lost ack response is safe");
+        // Even a correctly signed private update is not authority to send to an unlinked chat.
+        var unlinked = await Post("updates", payload with { updateId = 920, chatId = 99, fromId = 99 });
+        Check(unlinked.GetProperty("ack").GetString() == "rejected" && (await Claim()).GetArrayLength() == 0,
+            "unlinked private chat gets no delivery");
+        await SqlIs(admin, "SELECT NOT EXISTS (SELECT FROM ef.bot_outbox WHERE inbox_key='u:920')",
+            "unlinked update cannot enqueue");
+
+        // Simulate stale or malformed stored jobs independently of the SQL write guard.
+        await Post("updates", payload with { updateId = 921 });
+        await Execute(admin, "UPDATE ef.bot_outbox SET payload=jsonb_set(payload,'{ChatId}','99') WHERE inbox_key='u:921'");
+        Check((await Claim()).GetArrayLength() == 0, "chat must match the stored student binding");
+        await Post("updates", payload with { updateId = 922 });
+        await Execute(admin, "UPDATE ef.bot_outbox SET payload=jsonb_set(payload,'{Bindings}','[]') WHERE inbox_key='u:922'");
+        Check((await Claim()).GetArrayLength() == 0, "empty global binding list rejected");
+        await SqlIs(admin, """
+            SELECT count(*)=2 FROM ef.bot_outbox WHERE inbox_key IN ('u:921','u:922')
+                AND status='Dead' AND error_code='stale'
+            """, "invalid recipients never reach the worker");
         await Post("updates", payload with { updateId = 912 });
         await Finish((await Claim())[0], "blocked");
         await Post("updates", payload with { updateId = 913 });
         Check((await Claim()).GetArrayLength() == 0, "blocked recipient suppressed");
         await using var runtime = new NpgsqlConnection(Connection("eduflow_runtime"));
         await runtime.OpenAsync();
+        await SqlIs(runtime, """
+            SELECT count(*)=2 AND bool_and(p.prosecdef AND pg_get_userbyid(p.proowner)='eduflow_queue'
+                AND 'search_path=pg_catalog, pg_temp'=ANY(p.proconfig)
+                AND NOT has_function_privilege(current_user,p.oid,'EXECUTE')
+                AND NOT has_function_privilege('eduflow_accounts',p.oid,'EXECUTE')
+                AND NOT EXISTS (SELECT FROM aclexplode(p.proacl) acl WHERE acl.grantee=0))
+            FROM pg_proc p WHERE p.pronamespace='ef'::regnamespace AND p.proname IN ('bot_record','bot_enqueue')
+            """, "restricted SECURITY DEFINER writers");
+        await Denied(runtime, "SET ROLE eduflow_bot_job", "runtime cannot assume job identity");
+        await Denied(runtime, "SET ROLE eduflow_bot", "runtime cannot assume delivery identity");
+        foreach (var owner in new[] { a, b })
+        {
+            var body = JsonSerializer.Serialize(new {
+                ChatId = 71, Screen = new { Text = "synthetic", Buttons = Array.Empty<object>() },
+                Bindings = new[] { new { Route = new { TenantId = owner.Tenant, UserId = owner.User,
+                    MemberId = owner.Member }, Student = owner.Student } }
+            });
+            foreach (var sql in new[] {
+                "SELECT ef.bot_record('u:999','accepted')",
+                "SELECT ef.bot_record('u:999','rejected')",
+                "DELETE FROM ef.bot_inbox WHERE event_key='u:910'",
+                "UPDATE ef.bot_inbox SET ack='rejected' WHERE event_key='u:910'",
+                $"SELECT ef.bot_enqueue('u:910','forged',71,'{body}'::jsonb)",
+                $"SELECT ef.bot_enqueue(NULL,'lesson:forged',71,'{body}'::jsonb)",
+                """SELECT ef.bot_enqueue(NULL,'arbitrary',99,'{"ChatId":99,"Bindings":[]}'::jsonb)""",
+                $"""UPDATE "Students" SET "TelegramChatId"=99,"TelegramVerifiedAt"=now() WHERE "Id"='{owner.Student}'"""
+            })
+            {
+                await using var tx = await runtime.BeginTransactionAsync();
+                await SetScope(runtime, tx, owner.Tenant);
+                await Denied(runtime, sql, "tenant setting does not authorize transport writes", tx);
+                await tx.RollbackAsync();
+            }
+        }
+        await SqlIs(admin, """
+            SELECT (SELECT ack='accepted' FROM ef.bot_inbox WHERE event_key='u:910')
+              AND NOT EXISTS (SELECT FROM ef.bot_inbox WHERE event_key='u:999')
+              AND NOT EXISTS (SELECT FROM ef.bot_outbox WHERE event_key LIKE '%forged')
+            """, "no forged ack or queue item");
+        // Check the session_user guard independently of the production EXECUTE ACL.
+        foreach (var sql in new[] {
+            "SELECT ef.bot_record('u:999','accepted')",
+            """SELECT ef.bot_enqueue(NULL,'forged',71,'{"ChatId":71,"Bindings":[{}]}'::jsonb)"""
+        })
+        {
+            await using var tx = await admin.BeginTransactionAsync();
+            await Execute(admin, """
+                GRANT EXECUTE ON FUNCTION ef.bot_record(text,text), ef.bot_enqueue(text,text,bigint,jsonb)
+                    TO eduflow_runtime;
+                SET LOCAL SESSION AUTHORIZATION eduflow_runtime
+                """, tx);
+            await SetScope(admin, tx, a.Tenant);
+            await Denied(admin, sql, "writer must reject runtime even with EXECUTE", tx);
+            await tx.RollbackAsync();
+        }
         await Denied(runtime, "SELECT ef.bot_record('u:999','accepted')", "no unscoped inbox write");
         await Denied(runtime, "SELECT * FROM ef.bot_inbox", "private inbox");
         await Denied(runtime, "SELECT payload FROM ef.bot_outbox", "private payload");
