@@ -82,7 +82,7 @@ public sealed class Operations : Migration
                 previous ef.audit; dead_count bigint; overdue bigint; lag_seconds int; heartbeat_age int;
             BEGIN
                 IF cmd='status' THEN
-                    SELECT count(*) FILTER(WHERE status='Dead'),
+                    SELECT count(*) FILTER(WHERE status='Dead' AND payload IS NOT NULL),
                         count(*) FILTER(WHERE lease_until<=now()),
                         greatest(0,extract(epoch FROM now()-min(due_at) FILTER(WHERE status='Ready'))::int)
                     INTO dead_count,overdue,lag_seconds FROM ef.bot_outbox;
@@ -96,9 +96,10 @@ public sealed class Operations : Migration
                         'rejected',(SELECT count(*) FROM ef.bot_inbox WHERE ack='rejected'),
                         'ready',(SELECT count(*) FROM ef.bot_outbox WHERE status='Ready'),
                         'leased',(SELECT count(*) FROM ef.bot_outbox WHERE status='Leased'),
-                        'errors',(SELECT count(*) FROM ef.bot_outbox WHERE error_code IS NOT NULL),
+                        'errors',(SELECT count(*) FROM ef.bot_outbox WHERE error_code IS NOT NULL AND payload IS NOT NULL),
+                        'purged',(SELECT count(*) FROM ef.bot_outbox WHERE status='Dead' AND payload IS NULL),
                         'examples',(SELECT jsonb_agg(id) FROM (SELECT id FROM ef.bot_outbox
-                            WHERE status='Dead' OR lease_until<=now() ORDER BY due_at,id LIMIT 20) sample));
+                            WHERE (status='Dead' AND payload IS NOT NULL) OR lease_until<=now() ORDER BY due_at,id LIMIT 20) sample));
                 END IF;
                 IF cmd='inbox' AND ticket_no ~ '^[0-9]{1,18}$' THEN
                     RETURN jsonb_build_object('result','ok','ack',(SELECT ack FROM ef.bot_inbox
@@ -108,7 +109,7 @@ public sealed class Operations : Migration
                 IF cmd='inspect' THEN
                     SELECT * INTO q FROM ef.bot_outbox WHERE id=target;
                     IF NOT FOUND THEN RETURN '{"result":"denied"}'; END IF;
-                    RETURN jsonb_build_object('result','ok','state',q.status,'attempts',q.attempts,
+                    RETURN jsonb_build_object('result','ok','state',q.status,'attempts',q.attempts,'purged',q.status='Dead' AND q.payload IS NULL,
                         'due',q.due_at,'leaseUntil',q.lease_until,'error',CASE WHEN q.error_code IN
                         ('retry','limited','failed','stale','blocked','exhausted','unblocked') THEN q.error_code END,
                         'ack',(SELECT ack FROM ef.bot_inbox WHERE event_key=q.inbox_key));

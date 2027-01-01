@@ -65,7 +65,11 @@ internal sealed partial class TenantChecks
         await Apply("retry", dead, 1);
         await Apply("retry", await Lookup(921), 1);
         await Apply("purge-stale", dead, 1);
+        var beforePurge = await Run("status", 3);
         await Apply("purge-stale", await Lookup(921));
+        var afterPurge = await Run("status", 3);
+        Check(afterPurge.GetProperty("dead").GetInt32() == beforePurge.GetProperty("dead").GetInt32() - 1 &&
+            afterPurge.GetProperty("purged").GetInt32() == 1, "purged tombstones do not page the operator");
         await SqlIs(admin, "SELECT payload IS NULL AND status='Dead' FROM ef.bot_outbox WHERE inbox_key='u:921'",
             "stale tombstone");
         await Execute(admin, $"UPDATE ef.bot_outbox SET status='Leased',lease_until=now()+interval '1 hour' WHERE id='{dead}'");
